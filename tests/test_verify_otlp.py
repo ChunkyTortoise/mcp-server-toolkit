@@ -154,12 +154,22 @@ def test_emit_probe_reaches_otlp_endpoint_over_http(monkeypatch):
         deadline = time.monotonic() + 10
         while not received and time.monotonic() < deadline:
             time.sleep(0.05)
-        # Deliberately no server.shutdown(): the OTel SDK flushes again at
-        # interpreter exit, and a dead stub makes that flush retry and log
-        # errors. The daemon thread dies with the process; until then the sink
-        # keeps accepting whatever the SDK sends.
         time.sleep(0.2)
     finally:
+        # emit_probe installs a process-global tracer provider whose batch
+        # exporter thread outlives this test. The MCP SDK records spans on the
+        # global tracer, so every later server test would queue an export to
+        # this stub from that thread, and the export calls socket.getaddrinfo
+        # while other tests have it monkeypatched (their DNS recorders then see
+        # a stray 127.0.0.1 lookup). Shut the provider down while the stub is
+        # still accepting, so the final flush succeeds and the thread stops.
+        from opentelemetry import trace
+
+        provider = trace.get_tracer_provider()
+        if hasattr(provider, "shutdown"):
+            provider.shutdown()
+        server.shutdown()
+        server.server_close()
         assert received, "no OTLP POST reached the collector stub"
 
     assert emit["spans_recorded"] == 1
