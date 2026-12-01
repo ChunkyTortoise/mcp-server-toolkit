@@ -350,6 +350,18 @@ def skip_reason(claim: dict, args: argparse.Namespace, published: set[str] | Non
     return None
 
 
+def report_failure_detail(claim_id: str, output: str, tail_lines: int = 15, cap: int = 200) -> None:
+    """Write the pytest-style failure lines and the output tail to stderr."""
+    lines = output.strip().splitlines()
+    failed = [line for line in lines if line.startswith(("FAILED", "ERROR"))]
+    sys.stderr.write(f"[DETAIL] claim {claim_id!r}: failing lines and last {tail_lines} lines\n")
+    for line in failed:
+        sys.stderr.write(f"  {line[:cap]}\n")
+    sys.stderr.write(f"  --- last {tail_lines} lines ---\n")
+    for line in lines[-tail_lines:]:
+        sys.stderr.write(f"  {line[:cap]}\n")
+
+
 def run_claims(claims: list[dict], ledger: dict, args: argparse.Namespace) -> list[Problem]:
     """Execute claim commands; return problems for the ones that fail."""
     published = published_tokens(ledger) if args.published else None
@@ -398,6 +410,7 @@ def run_claims(claims: list[dict], ledger: dict, args: argparse.Namespace) -> li
         output = result.stdout + result.stderr
         if result.returncode != 0:
             tail = (result.stdout + result.stderr).strip().splitlines()[-1:] or ["no output"]
+            report_failure_detail(claim["id"], output)
             problems.append(
                 Problem(
                     "FAIL",
