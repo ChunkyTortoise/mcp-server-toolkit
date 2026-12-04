@@ -62,29 +62,19 @@ mkdir -p "$CONFIG_DIR"
 
 if [[ -f "$CONFIG_FILE" ]]; then
     echo "Merging into existing config: $CONFIG_FILE"
-    EXISTING=$(cat "$CONFIG_FILE")
-    # Use Python to merge JSON (handles nested mcpServers key safely)
-    "$PYTHON_BIN" - <<PYEOF
-import json, sys
+    # Merge in Python (handles the nested mcpServers key safely). The merged
+    # config can hold API keys, so print only the names of the servers set.
+    NEW_SERVERS="$NEW_SERVERS" CONFIG_FILE="$CONFIG_FILE" "$PYTHON_BIN" - > "$CONFIG_FILE.tmp" <<'PYEOF'
+import json, os, sys
 
-existing = json.loads("""$EXISTING""")
-new_servers = json.loads("""$NEW_SERVERS""")
+with open(os.environ["CONFIG_FILE"]) as handle:
+    existing = json.load(handle)
+new_servers = json.loads(os.environ["NEW_SERVERS"])
 
-mcp_servers = existing.setdefault("mcpServers", {})
-mcp_servers.update(new_servers)
-
-print(json.dumps(existing, indent=2))
-PYEOF
-    "$PYTHON_BIN" - > "$CONFIG_FILE.tmp" <<PYEOF
-import json, sys
-
-existing = json.loads(open("$CONFIG_FILE").read())
-new_servers = json.loads("""$NEW_SERVERS""")
-
-mcp_servers = existing.setdefault("mcpServers", {})
-mcp_servers.update(new_servers)
+existing.setdefault("mcpServers", {}).update(new_servers)
 
 print(json.dumps(existing, indent=2))
+print("Servers added or updated: " + ", ".join(new_servers), file=sys.stderr)
 PYEOF
     mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
 else

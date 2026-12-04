@@ -13,8 +13,8 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1151 passed**, **32 skipped** (Postgres and Redis integration) | **1185** collected | [`tests/`](tests/) | 2026-11-25 | none | n/a | `uv run pytest -q` |
-| Line coverage of `mcp_toolkit` | **88.55%** (CI floor **80%**) | 1 run | [`tests/`](tests/) | 2026-11-25 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
+| Test suite | **1152 passed**, **32 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1190** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
+| Line coverage of `mcp_toolkit` | **88.46%** (CI floor **80%**) | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Multi-LLM routing checks | **26/26** | 26 | [`evals/`](evals/) | 2026-11-17 | none (providers mocked) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-11-17 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
 | In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |
@@ -37,8 +37,7 @@ uv run pytest -q
 uv run python examples/verified_cache.py
 ```
 
-The test run should end with `1151 passed, 32 skipped, 8 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
-<!-- TODO(Cayman): publish 0.4.x to PyPI and create the v0.4.0 GitHub release (docs/RELEASING.md), then replace this source-install note and add a PyPI version badge. -->
+The test run should end with `1152 passed, 32 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
 
 Inspect the example server in the MCP Inspector (needs Node.js):
 
@@ -137,7 +136,7 @@ Each decorator registers the function as an MCP tool and runs its check before y
 - **Read-only SQL:** the database server's `PostgresClient` and its SQL generator parse each query with sqlglot and accepts only an allowlist: `SELECT`, set operations, `VALUES` and `EXPLAIN` without `ANALYZE`. It rejects DML/DDL anywhere in the tree (including inside a CTE), `SELECT ... INTO`, `COPY`, statements sqlglot can't parse (`SET ROLE`, `VACUUM`), row locks, and side-effecting functions such as `pg_read_file`, `pg_terminate_backend`, `dblink` and `set_config` ([`sql_safety.py`](mcp_toolkit/servers/database_query/sql_safety.py), called from [`postgres_client.py`](mcp_toolkit/servers/database_query/postgres_client.py) and [`sql_generator.py`](mcp_toolkit/servers/database_query/sql_generator.py)). Pair it with a read-only Postgres role.
 - **Caching and rate limits:** `cached_tool` keys on the tool name and arguments with a TTL; `RedisCache` raises on connection errors unless you pass `fallback_to_memory=True` ([`caching.py`](mcp_toolkit/framework/caching.py), [ADR-0002](docs/adr/ADR-0002-caching-tier-strategy.md)). `rate_limited_tool` keeps a sliding window per `caller_id`, `client_id` or `user_id` ([`rate_limiter.py`](mcp_toolkit/framework/rate_limiter.py), [ADR-0005](docs/adr/ADR-0005-rate-limit-distribution.md)). The window is per-process by default; [`RedisSlidingWindow`](mcp_toolkit/framework/rate_limiter.py) shares it across processes behind the `redis` extra.
 - **Telemetry and cost:** `TelemetryProvider` records a span for each cached, rate-limited or auth-gated call and exports real OpenTelemetry spans over OTLP when started with `initialize(use_otel=True)` ([`telemetry.py`](mcp_toolkit/framework/telemetry.py)). `CostTracker` turns provider usage objects into USD from a dated price table ([`costing.py`](mcp_toolkit/framework/costing.py), [`pricing/2026.json`](mcp_toolkit/pricing/2026.json)).
-- **Testing, servers and A2A:** `MCPTestClient` calls tools in-process for unit tests ([`testing.py`](mcp_toolkit/framework/testing.py)). The pre-built servers counted in [Results](#results) cover database, web scraping, files, analytics, email, calendar, GoHighLevel CRM, Gemini embedding and multi-LLM routing ([`mcp_toolkit/servers/`](mcp_toolkit/servers/)). `A2AAdapter` exposes any server as an Agent-to-Agent agent with SSE streaming and webhooks ([`a2a_adapter.py`](mcp_toolkit/framework/a2a_adapter.py), [ADR-0007](docs/adr/ADR-0007-mcp-a2a-boundary.md)).
+- **Testing, servers and A2A:** `MCPTestClient` calls tools in-process for unit tests ([`testing.py`](mcp_toolkit/framework/testing.py)). The pre-built servers cover database, web scraping, files, analytics, email, calendar, GoHighLevel CRM, Gemini embedding and multi-LLM routing ([`mcp_toolkit/servers/`](mcp_toolkit/servers/)). `A2AAdapter` is an experimental task bridge: it exposes any server through custom HTTP task routes (`/tasks/send`, `/tasks/sendSubscribe`, `/tasks/{id}`) and an agent card, with SSE streaming and webhooks. It has not been tested against an independent A2A client ([`a2a_adapter.py`](mcp_toolkit/framework/a2a_adapter.py), [ADR-0007](docs/adr/ADR-0007-mcp-a2a-boundary.md)).
 
 Usage snippets for each server and framework feature: [examples/README.md](examples/README.md).
 
@@ -183,7 +182,7 @@ INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_
 | [ADR-0004](docs/adr/ADR-0004-a2a-adapter-design.md) | A2A adapter design | The ADR predates `stream_task()` SSE support, which shipped in 0.3.0 |
 | [ADR-0005](docs/adr/ADR-0005-rate-limit-distribution.md) | Per-caller sliding window; `RedisSlidingWindow` for multi-process | Calls with no caller id share one `"default"` bucket (logged as a warning); Redis windows use wall clock, so clock skew shifts window edges |
 | [ADR-0006](docs/adr/ADR-0006-oauth-2.1-resource-server.md) | JWT/JWKS with scopes, checked inside the tool call | The token is a tool argument and passes through the model context; fine for stdio, wrong for hosted servers |
-| [ADR-0007](docs/adr/ADR-0007-mcp-a2a-boundary.md) | Boundary between MCP and A2A | |
+| [ADR-0007](docs/adr/ADR-0007-mcp-a2a-boundary.md) | Boundary between MCP and A2A | The A2A side is an experimental bridge with custom task routes; no interop test against an independent A2A client exists |
 | [ADR-0008](docs/adr/ADR-0008-transport-auth.md) | Hosted servers verify the bearer at the HTTP transport (the gateway above) | No mTLS or network-trust mode; TLS termination is the deployer's job |
 
 **Failures found and kept visible:**
@@ -223,7 +222,7 @@ INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_
 There are no open issues; these are the next steps documented in the repository.
 
 - Run the Redis rate-limiter integration tests in CI.
-- Decide the three open gate behaviors listed under failures above.
+- Decide the open gate behavior listed under failures above.
 - Deploy the observability stack from its committed [Render blueprint](examples/observability/render.yaml) and verify OTLP export end to end with [`verify_otlp.py`](examples/observability/verify_otlp.py) ([steps](examples/observability/README.md#verify-an-otlp-deployment)).
 - Measure a real RAG workload end to end and publish a dated run artifact alongside the [case study](docs/CASE_STUDY.md).
 
