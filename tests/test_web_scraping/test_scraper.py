@@ -1,5 +1,7 @@
 """Tests for WebScraper URL validation (SSRF prevention)."""
 
+import socket
+
 import pytest
 
 from mcp_toolkit.servers.web_scraping.scraper import WebScraper, _validate_url
@@ -30,12 +32,26 @@ class TestValidateUrl:
         with pytest.raises(ValueError, match="no hostname"):
             _validate_url("http://")
 
-    def test_http_public_allowed(self):
-        # Should not raise for public URLs
-        _validate_url("http://example.com")
+    @pytest.fixture
+    def offline_dns(self, monkeypatch):
+        """Stub socket.getaddrinfo to return a public address and record the hosts looked up."""
+        lookups: list[str] = []
 
-    def test_https_public_allowed(self):
+        def fake(host, *args, **kwargs):
+            lookups.append(host)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", fake)
+        return lookups
+
+    def test_http_public_allowed(self, offline_dns):
+        # Should not raise for a host that resolves to a global address
+        _validate_url("http://example.com")
+        assert offline_dns == ["example.com"]
+
+    def test_https_public_allowed(self, offline_dns):
         _validate_url("https://example.com")
+        assert offline_dns == ["example.com"]
 
 
 class TestScraperSSRF:
