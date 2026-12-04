@@ -34,7 +34,7 @@ class TestValidateUrl:
 
     @pytest.fixture
     def offline_dns(self, monkeypatch):
-        """Answer getaddrinfo locally so no test in this class needs a network."""
+        """Stub socket.getaddrinfo to return a public address and record the hosts looked up."""
         lookups: list[str] = []
 
         def fake(host, *args, **kwargs):

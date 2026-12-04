@@ -44,8 +44,12 @@ def test_merge_does_not_print_existing_secrets(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert DUMMY_KEY not in result.stdout
     assert DUMMY_KEY not in result.stderr
-    for name in ("web-scraping", "file-processing", "multi-llm"):
-        assert name in result.stdout + result.stderr
+    summary = [
+        line for line in result.stderr.splitlines() if line.startswith("Servers added or updated:")
+    ]
+    assert len(summary) == 1, result.stderr
+    listed = {n.strip() for n in summary[0].split(":", 1)[1].split(",")}
+    assert {"web-scraping", "file-processing", "multi-llm"} <= listed
     # The file itself keeps the existing entry and gains the new ones.
     servers = json.loads(config.read_text())["mcpServers"]
     assert servers["other"]["env"]["API_KEY"] == DUMMY_KEY
