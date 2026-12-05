@@ -493,3 +493,20 @@ def test_factory_rejects_nested_origin_list_drift(public):
     settings.transport_security.allowed_origins.append("https://attacker.example")
     with pytest.raises(HttpConfigError):
         create_server(settings=settings, secret="settings-probe-secret-at-least-32bytes")
+
+
+def test_gateway_refuses_a_short_hs256_secret_before_serving(monkeypatch):
+    import subprocess
+    import sys
+
+    env = {**os.environ, "MCP_JWT_SECRET": "ci", "MCP_HOST": "127.0.0.1"}
+    for name in ("MCP_JWKS_URI", "MCP_BIND_PUBLIC"):
+        env.pop(name, None)
+    for args in (["--print-demo-token", "orders:read"], []):
+        result = subprocess.run(
+            [sys.executable, "-m", "mcp_toolkit.gateway", *args],
+            env=env, capture_output=True, text=True, timeout=30, check=False,
+        )
+        assert result.returncode == 2
+        assert "at least 32 bytes" in result.stderr
+        assert "ci" not in result.stdout

@@ -9,6 +9,7 @@ import struct
 from typing import Protocol
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
+from mcp_toolkit.framework.demo_mode import require_real_client_or_demo
 from mcp_toolkit.servers.gemini_embedding.embedding_client import GeminiEmbeddingClient
 from mcp_toolkit.servers.gemini_embedding.vector_store import IndexedItem, InMemoryVectorStore
 
@@ -206,6 +207,11 @@ def main() -> None:
     api_key = os.environ.get("GEMINI_API_KEY")
     if api_key:
         configure(client=GeminiEmbeddingClient(api_key=api_key))
+    require_real_client_or_demo(
+        "mcp-toolkit-embedding",
+        using_mock=isinstance(_client, MockEmbeddingClient),
+        how_to_configure="Set GEMINI_API_KEY to embed with the Gemini API.",
+    )
     mcp.run()
 
 

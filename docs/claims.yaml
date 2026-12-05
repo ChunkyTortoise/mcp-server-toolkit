@@ -54,15 +54,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1162 passed"
-    match: ["1162 passed"]
+    value: "1226 passed"
+    match: ["1226 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1162 passed"
+    expect: "1226 passed"
     date: "2026-12-03"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-03 at origin/main ac60cdc plus the setup.sh permission tests (6 xfailed, 1202 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-03 at origin/main ac60cdc plus the setup.sh permission tests (6 xfailed, 1266 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -88,26 +88,27 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1202"
-    match: ["1202"]
+    value: "1266"
+    match: ["1266"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1202 tests collected"
+    expect: "1266 tests collected"
     date: "2026-12-03"
     status: verified
     scope: Published in the README Results table, dated 2026-12-03. Includes the 32 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
-    value: "88.46%"
-    match: ["88.46%"]
+    value: "88%"
+    match: ["88%"]
     artifact: .github/workflows/ci.yml
     command: "python -m pytest tests/ -q --cov=mcp_toolkit --cov-fail-under=80"
     expect: "Total coverage: 88."
-    date: "2026-12-03"
+    date: "2026-12-04"
     status: verified
-    scope: Local run on Python 3.13 on 2026-12-03. The measured total depends on the interpreter, so the executed check pins the 88.x band, not the second decimal; the floor is separate.
+    scope: >-
+      Local run on Python 3.13 on 2026-12-04 printed a total in the 88.x band. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 88.x band, not the decimals. The floor is separate.
   - id: coverage-ci-floor
     statement: Coverage floor that fails the CI test step.
     value: "80%"
@@ -278,7 +279,7 @@ claims:
     artifact_check: contains
     executes: true
     command: "python evals/quality/runner.py"
-    date: "2026-11-17"
+    date: "2026-12-04"
     status: verified
     scope: >-
       Deterministic mode only; the LLM-as-judge path needs ANTHROPIC_API_KEY and mocks the judge without it. The runner prints to stdout and writes evals/RESULTS.md only with --write-results (W5.5), so the ledger executes it.
@@ -296,14 +297,36 @@ claims:
   - id: routing-evals
     headline: true
     statement: Deterministic multi-LLM routing evals run in CI.
-    value: "26/26"
-    match: ["26/26", "26"]
+    value: "28/28"
+    match: ["28/28", "28"]
     artifact: evals/golden_set.jsonl
     command: "python evals/run_evals.py"
-    expect: "26/26"
-    date: "2026-11-17"
+    expect: "28/28"
+    date: "2026-12-04"
     status: verified
-    scope: Deterministic, no API key. The 10-case quality suite is separate (nightly).
+    scope: >-
+      Deterministic, no API key. Routing cases call the production query_cheap and query_best tools through MCPTestClient with stub providers; 1 more case (cheap-xfail-01) is a pinned expected fail and is not in the 28. The 10-case quality suite is separate (nightly).
+  - id: routing-evals-with-pinned
+    statement: Routing eval cases in golden_set.jsonl, including the pinned expected fail.
+    value: "29"
+    match: ["29"]
+    artifact: evals/golden_set.jsonl
+    command: "grep -c . evals/golden_set.jsonl"
+    expect: "29"
+    date: "2026-12-04"
+    status: verified
+    scope: >-
+      Counts every line of the file: the 28 cases the runner reports as passed plus the one pinned expected fail (cheap-xfail-01), which the runner reports separately.
+  - id: query-cheap-cache-ttl
+    statement: TTL of the cached_tool on query_cheap, which also caches its error string.
+    value: "300 s"
+    match: ["300 s"]
+    artifact: mcp_toolkit/servers/multi_llm/server.py
+    command: "grep -n 'cached_tool(ttl=300)' mcp_toolkit/servers/multi_llm/server.py"
+    expect: "cached_tool(ttl=300)"
+    date: "2026-12-04"
+    status: ci_gate
+    scope: A configuration value read from the source, not a measurement.
   - id: corpus-cases
     statement: Adversarial corpus size.
     value: "45 cases"

@@ -122,8 +122,8 @@ def load_ledger(path: Path) -> dict:
         import yaml
     except ImportError:  # pragma: no cover - environment guard
         sys.stderr.write(
-            "check_claims: PyYAML is required (it is in the [dev] extra).\n"
-            "Install it with: pip install -e '.[dev]'\n"
+            "check_claims: PyYAML is required (it is in the dev dependency group).\n"
+            "Install it with: pip install -e '.[all]' --group dev\n"
         )
         raise SystemExit(3)
     with path.open(encoding="utf-8") as handle:

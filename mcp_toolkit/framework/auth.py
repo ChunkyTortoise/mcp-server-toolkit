@@ -115,6 +115,24 @@ class APIKeyAuth:
         return auth_result.authenticated and required_scope in auth_result.scopes
 
 
+#: RFC 7518 section 3.2: an HS256 key must be at least as long as the 256-bit hash.
+MIN_HS256_SECRET_BYTES = 32
+
+
+def check_hs256_secret(secret: str) -> None:
+    """Raise ``ValueError`` when an HS256 shared secret is shorter than 32 bytes.
+
+    Length is counted in UTF-8 bytes, which is what PyJWT feeds to HMAC. The
+    message never contains the secret itself.
+    """
+    length = len(secret.encode("utf-8"))
+    if length < MIN_HS256_SECRET_BYTES:
+        raise ValueError(
+            f"HS256 secret is {length} bytes; use at least {MIN_HS256_SECRET_BYTES} bytes "
+            "(for example `python -c 'import secrets; print(secrets.token_hex(32))'`)."
+        )
+
+
 class JWTAuth:
     """JWT bearer validator (HS256 or RS256 via JWKS) with scope checks.
 
@@ -127,7 +145,8 @@ class JWTAuth:
       rotated automatically via ``PyJWT.PyJWKClient``.
 
     Args:
-        secret:     Shared secret for HS256 mode. Mutually exclusive with jwks_uri.
+        secret:     Shared secret for HS256 mode, at least 32 bytes (``ValueError`` otherwise).
+                    Mutually exclusive with jwks_uri.
         jwks_uri:   JWKS URL for RS256 mode (e.g. https://myapp.us.auth0.com/.well-known/jwks.json).
         audience:   Expected ``aud`` claim. Required in JWKS mode unless
                     ``allow_any_audience=True``. HS256 mode without it logs a warning.
@@ -154,6 +173,8 @@ class JWTAuth:
             raise ValueError("JWTAuth requires either 'secret' (HS256) or 'jwks_uri' (RS256).")
         if secret and jwks_uri:
             raise ValueError("Provide either 'secret' or 'jwks_uri', not both.")
+        if secret:
+            check_hs256_secret(secret)
         if jwks_uri and not audience and not allow_any_audience:
             raise ValueError(
                 "JWTAuth in JWKS mode requires 'audience'. Any token the identity "

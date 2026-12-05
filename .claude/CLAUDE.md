@@ -1,13 +1,11 @@
 # MCP Server Toolkit
 
-## Mission
-Standing mission + task prompts live in `.claude/CLAUDE.local.md` (gitignored, private — never
-commit it or copy its contents into tracked files). HARD RULES: every public number goes
-through docs/claims.yaml + scripts/check_claims.py (never invent/round one); keep
-"Methodology & limits" honest (label mock/synthetic/unverified as such); gates green (pytest w/
-coverage floor, ruff pinned set, pyright, evals/run_evals.py); CHANGELOG for user-visible
-changes; ADR for tradeoff decisions; PR-sized scope. Do not publish/deploy anything without
-owner approval.
+## Rules
+- Every public number goes through `docs/claims.yaml` and `scripts/check_claims.py`; never invent or round one.
+- Keep "Decisions, failures, limits" in the README honest: label mock, synthetic and unverified results as such.
+- Gates stay green: pytest with the coverage floor, the pinned ruff rule set, pyright, `evals/run_evals.py`.
+- CHANGELOG for user-visible changes; an ADR for trade-off decisions; PR-sized scope.
+- Do not publish or deploy anything without owner approval.
 
 ## Stack
 Python | MCP protocol (mcp 2.x, >=2.3,<3) | pydantic | httpx | hatchling (build) | PyPI
@@ -21,7 +19,7 @@ Python | MCP protocol (mcp 2.x, >=2.3,<3) | pydantic | httpx | hatchling (build)
 - `pyproject.toml`: hatchling build config
 
 ## Deploy
-Install from source: `pip install -e ".[dev]"`. Repo version 0.4.0 (tag v0.4.0 pushed); PyPI
+Install from source: `pip install -e ".[all]" --group dev` (or `uv sync --frozen`). Repo version 0.4.0 (tag v0.4.0 pushed); PyPI
 still serves the stale 0.1.0 preview — publishing 0.4.0 is an owner gate. Release checklist and
 post-publish docs flip: docs/RELEASING.md. After publish: GitHub release object + MCP registry /
 awesome-mcp listing. Submit to awesome-mcp-servers after updates.
