@@ -66,13 +66,21 @@ jobs:
         run: |
           /tmp/wheel-env/bin/python -c "from mcp_toolkit.gateway import create_server, sdk_bridge; print('gateway import ok')"
           /tmp/wheel-env/bin/mcp-toolkit-gateway --help
-          MCP_JWT_SECRET=ci /tmp/wheel-env/bin/python -m mcp_toolkit.gateway --print-demo-token orders:read | grep -q '\.'
-          # Boot the installed gateway and confirm the transport refuses an unauthenticated call.
-          MCP_JWT_SECRET=ci /tmp/wheel-env/bin/mcp-toolkit-gateway & pid=$!
+          MCP_JWT_SECRET=ci-throwaway-secret-0123456789abcdef /tmp/wheel-env/bin/python -m mcp_toolkit.gateway --print-demo-token orders:read | grep -q '\.'
+          # Boot the installed gateway, confirm the transport refuses an unauthenticated call,
+          # then drive the 200 path with the MCP SDK streamable-HTTP client and compare the
+          # transcript with the committed one.
+          MCP_JWT_SECRET=ci-throwaway-secret-0123456789abcdef /tmp/wheel-env/bin/mcp-toolkit-gateway & pid=$!
           for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8000/mcp && break; sleep 0.2; done
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/mcp)
+          token=$(MCP_JWT_SECRET=ci-throwaway-secret-0123456789abcdef /tmp/wheel-env/bin/python -m mcp_toolkit.gateway --print-demo-token orders:read)
+          status=0
+          MCP_BEARER_TOKEN="$token" /tmp/wheel-env/bin/python "$GITHUB_WORKSPACE/examples/gateway_client.py" > /tmp/gateway-transcript.txt || status=$?
           kill $pid
+          cat /tmp/gateway-transcript.txt
           test "$code" = 401
+          test "$status" = 0
+          diff "$GITHUB_WORKSPACE/docs/assets/gateway-transcript.txt" /tmp/gateway-transcript.txt
 
   integration:
     name: Postgres read-only role
@@ -109,4 +117,33 @@ jobs:
         run: |
           set -o pipefail
           pytest tests/test_database_query/test_postgres_client.py tests/test_database_http.py -v -s -rs | tee out.txt
+          ! grep -q SKIPPED out.txt
+
+  redis:
+    name: Redis rate limiter
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      - name: Redis integration tests (fail on any skip)
+        env:
+          INTEGRATION: "1"
+          REDIS_URL: redis://localhost:6379
+        run: |
+          set -o pipefail
+          pytest tests/test_framework/test_rate_limiter_redis.py -v -s -rs | tee out.txt
           ! grep -q SKIPPED out.txt

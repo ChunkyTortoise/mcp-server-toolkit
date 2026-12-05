@@ -28,7 +28,7 @@ uv run pytest -q
 uv run python examples/verified_cache.py
 ```
 
-The test run should end with `1154 passed, 32 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
+The test run should end with `1162 passed, 34 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
 
 Inspect the example server in the MCP Inspector (needs Node.js):
 
@@ -103,7 +103,7 @@ uv run mcp-toolkit-gateway --print-demo-token orders:read       # five-minute to
 
 With that token in an `Authorization: Bearer` header, an MCP `initialize` request returns 200 (checked locally on 2026-11-17).
 
-CI installs the built wheel, boots the gateway and asserts the 401 on every run ([`ci.yml`](.github/workflows/ci.yml)). Production use takes `MCP_JWKS_URI`, `MCP_ISSUER` and `MCP_RESOURCE_URL` from your identity provider; the demo secret path is for local testing only.
+CI installs the built wheel, boots the gateway, asserts the 401, then runs [`examples/gateway_client.py`](examples/gateway_client.py), an MCP SDK streamable-HTTP client, against it and diffs its output with the committed [`gateway-transcript.txt`](docs/assets/gateway-transcript.txt) on every run ([`ci.yml`](.github/workflows/ci.yml)). The transcript is the 200 path: a session is issued, both tools are listed, `get_order` returns `order 42: shipped`, and `cancel_order` is refused with `Forbidden: scope orders:write required` because the token carries only `orders:read`. Production use takes `MCP_JWKS_URI`, `MCP_ISSUER` and `MCP_RESOURCE_URL` from your identity provider; the demo secret path is for local testing only.
 
 ## How it works
 
@@ -142,7 +142,8 @@ Usage snippets for each server and framework feature: [examples/README.md](examp
 | **Adversarial corpus** | Structure checks on the corpus ([`test_corpus.py`](tests/adversarial/test_corpus.py)); every case dispatched through the real gate, outcome compared with `expected_blocked`, 5 known gaps pinned as strict xfail ([`test_gate_safety.py`](tests/gates/test_gate_safety.py)) | Part of the test suite |
 | **Lint and types** | `ruff check mcp_toolkit tests` with a pinned rule set, then `pyright` on `mcp_toolkit` | Every CI run; a weekly [lint canary](.github/workflows/lint-canary.yml) tries the newest ruff without blocking |
 | **Routing evals** | `python evals/run_evals.py`: deterministic multi-LLM routing checks, no API key | Every CI run |
-| **Wheel check** | Builds the wheel and sdist, installs the wheel into a clean venv, imports `EnhancedMCP` | Every CI run |
+| **Wheel check** | Builds the wheel and sdist, installs the wheel into a clean venv, imports `EnhancedMCP`, boots the installed gateway and compares an SDK client transcript with the committed one | Every CI run |
+| **Redis integration** | The 4 real-Redis rate-limiter tests ([`test_rate_limiter_redis.py`](tests/test_framework/test_rate_limiter_redis.py)): shared counter, reset, key TTL of one window and real-time window expiry, against a `redis:7` service container; the job fails if any test is skipped | Every CI run, `redis` job |
 | **Deterministic smoke checks** | `python evals/quality/runner.py`: 10 fixed checks (routing, cost, JWT, cache). `--judge` adds LLM-as-judge scoring on manual dispatch with a key; no judged run is committed | [Nightly workflow](.github/workflows/evals-nightly.yml) |
 
 Run the same checks locally:
@@ -188,7 +189,7 @@ INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_
 - One auth behavior is open and waiting on an owner decision. It needs a token the trusted issuer already signed and is pinned by a strict xfail test: `requires_scope` accepts a signed token that has no `sub`, `client_id` or `azp`; the HTTP gateway refuses the same token ([`test_auth_gate_edges.py`](tests/test_framework/test_auth_gate_edges.py)).
 - The gate has no content filter. Injection text in a tool argument does not stop a caller who holds the required scope (corpus cases inj-01, inj-02, inj-03 and inj-05, four of the 5 known gaps).
 - The corpus tests the auth and scope gate only. `expected_blocked: false` cases show the gate does not block them; the defence for SQL, paths and LLM-level attacks lives in the layers named in each case's `note`. No model is in the loop, so there is no attack-success rate against a live agent.
-- The test count includes Postgres and Redis integration tests that skip unless `INTEGRATION=1` and a database or Redis URL are set.
+- The test count includes Postgres and Redis integration tests that skip unless `INTEGRATION=1` and a database or Redis URL are set. CI runs them in the `integration` and `redis` jobs, which fail on any skip, so a local `pytest -q` shows them as skipped while CI shows them passing.
 - This is a Python library. There is no hosted service or dashboard.
 - [GitHub tag v0.4.0](https://github.com/ChunkyTortoise/mcp-server-toolkit/releases/tag/v0.4.0) is a source snapshot of this version. The supported Quickstart installs a checkout of `main`; the PyPI preview does not include the current code.
 - The architecture image is illustrative, not a captured trace.
@@ -213,7 +214,7 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1154 passed**, **32 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1192** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
+| Test suite | **1162 passed**, **34 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1202** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
 | Line coverage of `mcp_toolkit` | **88.46%** (CI floor **80%**) | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Multi-LLM routing checks | **26/26** | 26 | [`evals/`](evals/) | 2026-11-17 | none (providers mocked) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-11-17 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
@@ -230,7 +231,6 @@ Python 3.13.11, macOS arm64 (Apple M4). The cache row measures decorator overhea
 
 There are no open issues; these are the next steps documented in the repository.
 
-- Run the Redis rate-limiter integration tests in CI.
 - Decide the open gate behavior listed under failures above.
 - Deploy the observability stack from its committed [Render blueprint](examples/observability/render.yaml) and verify OTLP export end to end with [`verify_otlp.py`](examples/observability/verify_otlp.py) ([steps](examples/observability/README.md#verify-an-otlp-deployment)).
 - Measure a real RAG workload end to end and publish a dated run artifact alongside the [case study](docs/CASE_STUDY.md).

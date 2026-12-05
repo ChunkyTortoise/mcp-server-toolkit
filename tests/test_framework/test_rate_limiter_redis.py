@@ -11,6 +11,7 @@ INTEGRATION=1 and REDIS_URL set, mirroring the Postgres integration tests:
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import os
 import uuid
@@ -290,6 +291,8 @@ class TestRedisSlidingWindowIntegration:
         key = f"itest-{uuid.uuid4().hex}"
         a = RateLimiter(backend=RedisSlidingWindow(REDIS_URL))
         b = RateLimiter(backend=RedisSlidingWindow(REDIS_URL))
+        # get_remaining_async resolves the limit from configure(), not from check() arguments.
+        b.configure(key, max_calls=2, window_seconds=60)
         try:
             assert await a.check(key, max_calls=2, window=60) is True
             assert await b.check(key, max_calls=2, window=60) is True
@@ -309,3 +312,32 @@ class TestRedisSlidingWindowIntegration:
             assert await a.check(key, max_calls=1, window=60) is True
         finally:
             await a.reset(key)
+
+    async def test_bucket_key_carries_a_ttl_of_one_window(self):
+        key = f"itest-{uuid.uuid4().hex}"
+        backend = RedisSlidingWindow(REDIS_URL)
+        limiter = RateLimiter(backend=backend)
+        try:
+            assert await limiter.check(key, max_calls=5, window=60) is True
+            client = await backend._get_client()
+            ttl = await client.ttl(backend._redis_key(key))
+            assert 0 < ttl <= 60
+        finally:
+            await limiter.reset(key)
+
+    async def test_window_expires_in_real_time_and_the_key_is_dropped(self):
+        key = f"itest-{uuid.uuid4().hex}"
+        backend = RedisSlidingWindow(REDIS_URL)
+        limiter = RateLimiter(backend=backend)
+        try:
+            assert await limiter.check(key, max_calls=1, window=1) is True
+            assert await limiter.check(key, max_calls=1, window=1) is False
+            await asyncio.sleep(1.2)
+            # The sliding window has moved past the first call, so a new one fits.
+            assert await limiter.check(key, max_calls=1, window=1) is True
+            await asyncio.sleep(1.5)
+            client = await backend._get_client()
+            # EXPIRE was set to one window and not refreshed since: Redis dropped the key.
+            assert await client.exists(backend._redis_key(key)) == 0
+        finally:
+            await limiter.reset(key)

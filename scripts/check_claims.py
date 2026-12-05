@@ -15,6 +15,14 @@ Three checks, in increasing cost:
    ``executes: false``, or ``network: true`` without ``--include-network``,
    are skipped and reported as skipped, never as passed.
 
+Published mode: with ``--published`` a claim runs only when the docs print one
+of its ``match`` tokens, either as a scanned token or as a literal phrase in a
+scanned document ("40 of 45 cases" is a phrase, not a scanner token). A claim
+marked ``headline: true`` is never skipped for being unpublished: that is a
+failure, because a headline number that silently drops out of the gate is the
+blind spot this mode must not have. The ``sums`` block checks that the parts of
+a total add up (passed + skipped + xfailed = collected).
+
 Coverage: every metric-bearing number in ``docs_scanned`` must resolve to a
 claim's ``match`` token or to an allowance. An allowance matches the **token**
 (not the line), and may be narrowed to one file with ``where``. There is no
@@ -325,6 +333,27 @@ def check_coverage(ledger: dict) -> tuple[list[Problem], int]:
     return problems, total
 
 
+def published_text(ledger: dict) -> str:
+    """The text of every file in ``docs_scanned`` that exists, code fences included."""
+    chunks = []
+    for relative in ledger.get("docs_scanned") or []:
+        path = ROOT / relative
+        if path.exists():
+            chunks.append(path.read_text(encoding="utf-8"))
+    return "\n".join(chunks)
+
+
+def is_published(claim: dict, tokens: set[str], text: str) -> bool:
+    """True when the docs print one of the claim's match tokens.
+
+    A token counts when the scanner produced it or when it appears verbatim as
+    a phrase in a scanned document. The second route is what keeps a headline
+    such as "40 of 45 cases", which the lexical scanner never emits, from being
+    skipped as unpublished.
+    """
+    return any(normalise(token) in tokens or contains_value(token, text) for token in claim["match"])
+
+
 def published_tokens(ledger: dict) -> set[str]:
     """Every token the coverage scan finds in ``docs_scanned``."""
     tokens: set[str] = set()
@@ -337,7 +366,9 @@ def published_tokens(ledger: dict) -> set[str]:
     return tokens
 
 
-def skip_reason(claim: dict, args: argparse.Namespace, published: set[str] | None) -> str | None:
+def skip_reason(
+    claim: dict, args: argparse.Namespace, published: tuple[set[str], str] | None
+) -> str | None:
     """Why a claim is not executed, or None when it should run."""
     if str(claim["command"]).startswith("none"):
         return "not runnable (command starts with 'none')"
@@ -345,9 +376,58 @@ def skip_reason(claim: dict, args: argparse.Namespace, published: set[str] | Non
         return "executes: false"
     if claim.get("network") and not args.include_network:
         return "needs --include-network"
-    if published is not None and not any(normalise(token) in published for token in claim["match"]):
+    if published is not None and not is_published(claim, *published):
         return "not published in docs_scanned (--published)"
     return None
+
+
+def check_headlines(claims: list[dict], ledger: dict) -> list[Problem]:
+    """A claim marked ``headline: true`` must be printed in a scanned document."""
+    tokens, text = published_tokens(ledger), published_text(ledger)
+    return [
+        Problem(
+            "FAIL",
+            f"claim {claim['id']!r}",
+            f"headline claim is not published in docs_scanned (match {claim['match']!r}); "
+            "a headline number must not drop out of the gate silently",
+        )
+        for claim in claims
+        if claim.get("headline") and not is_published(claim, tokens, text)
+    ]
+
+
+def leading_int(value: object) -> int | None:
+    """The integer a claim value starts with ("1,154 passed" gives 1154), else None."""
+    found = re.match(r"\s*(\d[\d,]*)(\.\d+)?", str(value))
+    if found is None or found.group(2):
+        return None
+    return int(found.group(1).replace(",", ""))
+
+
+def check_sums(ledger: dict, claims: list[dict]) -> list[Problem]:
+    """Check each ``sums`` entry: the parts' values must add up to the total's value."""
+    by_id = {claim["id"]: claim for claim in claims}
+    problems: list[Problem] = []
+    for entry in ledger.get("sums") or []:
+        where = f"sums {entry.get('id', '?')!r}" if isinstance(entry, dict) else "sums"
+        if not isinstance(entry, dict) or "total" not in entry or not entry.get("parts"):
+            problems.append(Problem("FAIL", where, "each `sums` entry needs `total` and `parts`"))
+            continue
+        unknown = [i for i in [entry["total"], *entry["parts"]] if i not in by_id]
+        if unknown:
+            problems.append(Problem("FAIL", where, f"unknown claim id(s) {unknown}"))
+            continue
+        total = leading_int(by_id[entry["total"]]["value"])
+        parts = [leading_int(by_id[i]["value"]) for i in entry["parts"]]
+        if total is None or any(part is None for part in parts):
+            problems.append(Problem("FAIL", where, "a total or part value is not a leading integer"))
+            continue
+        if sum(p for p in parts if p is not None) != total:
+            listed = " + ".join(f"{i}={p}" for i, p in zip(entry["parts"], parts))
+            problems.append(
+                Problem("FAIL", where, f"{listed} does not equal {entry['total']}={total}")
+            )
+    return problems
 
 
 def report_failure_detail(claim_id: str, output: str, tail_lines: int = 15, cap: int = 200) -> None:
@@ -364,7 +444,7 @@ def report_failure_detail(claim_id: str, output: str, tail_lines: int = 15, cap:
 
 def run_claims(claims: list[dict], ledger: dict, args: argparse.Namespace) -> list[Problem]:
     """Execute claim commands; return problems for the ones that fail."""
-    published = published_tokens(ledger) if args.published else None
+    published = (published_tokens(ledger), published_text(ledger)) if args.published else None
     reasons = {claim["id"]: skip_reason(claim, args, published) for claim in claims}
     runnable = [claim for claim in claims if reasons[claim["id"]] is None]
 
@@ -389,20 +469,27 @@ def run_claims(claims: list[dict], ledger: dict, args: argparse.Namespace) -> li
     env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")])
 
     problems: list[Problem] = []
+    # Claims that share a command (the three suite-count claims all run the whole
+    # suite) execute it once; the same output is checked against each `expect`.
+    finished: dict[str, subprocess.CompletedProcess[str] | None] = {}
     for claim in sorted(selected, key=lambda item: item["id"]):
         command = str(claim["command"])
         expected = claim.get("expect", claim["value"])
-        try:
-            result = subprocess.run(  # noqa: S602 - the ledger is repo-controlled content
-                command,
-                shell=True,
-                cwd=ROOT,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=args.timeout,
-            )
-        except subprocess.TimeoutExpired:
+        if command not in finished:
+            try:
+                finished[command] = subprocess.run(  # noqa: S602 - the ledger is repo-controlled
+                    command,
+                    shell=True,
+                    cwd=ROOT,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=args.timeout,
+                )
+            except subprocess.TimeoutExpired:
+                finished[command] = None
+        result = finished[command]
+        if result is None:
             problems.append(
                 Problem("FAIL", f"claim {claim['id']!r}", f"timed out after {args.timeout}s")
             )
@@ -505,6 +592,8 @@ def main(argv: list[str] | None = None) -> int:
 
     problems, claims = validate_claims(ledger)
     problems.extend(check_artifacts(claims))
+    problems.extend(check_sums(ledger, claims))
+    problems.extend(check_headlines(claims, ledger))
     coverage_problems, token_count = check_coverage(ledger)
     problems.extend(coverage_problems)
     if args.run or args.sample is not None:

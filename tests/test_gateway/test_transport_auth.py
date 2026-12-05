@@ -171,6 +171,17 @@ async def test_sdk_client_authorized_read_and_per_tool_scope_refusal(live_server
     await call_example(live_server["url"], mint(live_server))
 
 
+async def test_committed_transcript_matches_a_live_client_run(live_server):
+    """examples/gateway_client.py is the CI wheel job's 200-path check; its output is committed."""
+    expected = (ROOT / "docs" / "assets" / "gateway-transcript.txt").read_text().splitlines()
+    sys.path.insert(0, str(ROOT / "examples"))
+    try:
+        import gateway_client
+    finally:
+        sys.path.remove(str(ROOT / "examples"))
+    assert await gateway_client.transcript(live_server["url"], mint(live_server)) == expected
+
+
 @pytest.fixture
 def local_jwks():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

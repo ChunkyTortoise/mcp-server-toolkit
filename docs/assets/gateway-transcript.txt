@@ -1,0 +1,4 @@
+initialize: ok, session id issued: True
+tools: cancel_order, get_order
+get_order order_id=42 -> ok: order 42: shipped
+cancel_order order_id=42 -> error: Error executing tool cancel_order: Forbidden: scope orders:write required
