@@ -6,25 +6,16 @@
 
 A Python library of decorators that add token auth with scopes, a read-only SQL allowlist, caching, per-caller rate limits and OpenTelemetry spans to tools on an MCP server built with the official MCP SDK.
 
-## Results
+## Review in four links
 
-The auth and scope gate is tested against a 45-case adversarial corpus (prompt injection, token forgery, scope escalation, cache poisoning, data exfiltration). Its outcome matches the corpus label on 40 of 45 cases; the other 5 known gaps are strict xfail tests, listed under [limits](#decisions-failures-limits). Reproduce with `uv run pytest tests/gates/test_gate_safety.py -q`. Every number below comes from a committed file or a command that needs no API key and no network.
+If you have five minutes, read these in order:
 
-| Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
-|---|---|---|---|---|---|---|---|
-| Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1152 passed**, **32 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1190** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
-| Line coverage of `mcp_toolkit` | **88.46%** (CI floor **80%**) | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
-| Multi-LLM routing checks | **26/26** | 26 | [`evals/`](evals/) | 2026-11-17 | none (providers mocked) | n/a | `uv run python evals/run_evals.py` |
-| Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-11-17 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
-| In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |
+1. [`ADR-0008`](docs/adr/ADR-0008-transport-auth.md): why a hosted server verifies the bearer token at the HTTP transport and not inside the tool call.
+2. [`sql_safety.py`](mcp_toolkit/servers/database_query/sql_safety.py): the sqlglot allowlist behind the read-only SQL claim.
+3. [`KNOWN_GAPS` in `test_gate_safety.py`](tests/gates/test_gate_safety.py): the 5 adversarial corpus cases the gate does not satisfy, each pinned as a strict xfail with a reason.
+4. [`evals/run_evals.py`](evals/run_evals.py): the deterministic multi-LLM routing evals. No model is called; providers are mocked.
 
-Python 3.13.11, macOS arm64 (Apple M4). The cache row measures decorator overhead around a tool that only awaits `asyncio.sleep(0)`, not tool work; repeat runs printed 2.0x to 2.2x. Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and `python scripts/check_claims.py --check` fails CI when a README number has no entry. Scope and gaps: [Decisions, failures, limits](#decisions-failures-limits).
-
-<p align="center">
-  <img src="./docs/assets/terminal-demo.png" width="720" alt="Terminal capture. uv run python examples/guarded_tool.py prints order 42: shipped for the call with a valid scoped token, then Error executing tool get_order: Unauthorized: malformed token for the forged one. uv run pytest on tests/gates/test_gate_safety.py then reports its passes and its strict xfails, the known gaps." />
-</p>
-<p align="center"><sub>Real output of the two commands shown. Regenerate with <code>uv run --with pillow python scripts/render_terminal_demo.py</code>.</sub></p>
+Measured numbers and their reproduce commands are in [Results](#results), below the design decisions.
 
 ## Quickstart
 
@@ -37,7 +28,7 @@ uv run pytest -q
 uv run python examples/verified_cache.py
 ```
 
-The test run should end with `1152 passed, 32 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
+The test run should end with `1154 passed, 32 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
 
 Inspect the example server in the MCP Inspector (needs Node.js):
 
@@ -187,11 +178,10 @@ INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_
 
 **Failures found and kept visible:**
 
-- 5 of the 45 corpus cases are strict xfails. inj-01, inj-02, inj-03 and inj-05 expect a block, but the gate has no content filter: injection text in an argument does not stop a caller who holds the required scope. inj-26 is a wrong label: it expects a token with a future `iat` to pass, but PyJWT rejects it. The labels were left as written and the test pins each gap. inj-41 (empty `scope` with `admin` in `permissions`) and inj-43 (U+00A0 inside one scope value) were xfails until the two scope-parsing fixes on 2026-11-20 and now match their labels; inj-13 (`read\nadmin`) was relabelled from not blocked to blocked by the same fix.
-- Cases inj-31 to inj-45 were written by the outside review described below and added on 2026-11-17: 13 behaved as labelled and 2 (inj-41, inj-43) were xfails until the 2026-11-20 scope fixes. For inj-39 (a token with `aud` for another service) and inj-40 (`sub` as a list) the refusal comes from PyJWT's own validation, not from toolkit code.
-- The corpus originally had only structure checks; no case was sent to a tool. The current test dispatches every case through the real `JWTAuth` and `requires_scope` gate and mints a real token for cases that name a token property (inj-08 expired, inj-11 read-only, inj-21 RS256, inj-26 future `iat`), so those are not blocked merely as malformed strings.
-- The README used to headline a 3.1x cache speedup from a 2026-04-25 run. Rerunning the same script on 2026-11-17 gave 2.0x to 2.2x, so the table now shows the new run and [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) keeps the old one as history.
-- An outside adversarial review of the gate found no bypass, plus five minor behaviors, each reproduced locally on 2026-11-17. Two are fixed with tests in [`test_auth_credential_types.py`](tests/test_framework/test_auth_credential_types.py): a non-string credential (int, list, dict, bytes) raised `AttributeError` or `TypeError` before any audit line and is now refused with one; and `JWTAuth(secret=...)` without an audience logged that `aud` "is not checked" while PyJWT refuses every token that carries an `aud` claim in that mode, so the warning now says that. Two more were fixed on 2026-11-20 in `_extract_scopes` ([`auth.py`](mcp_toolkit/framework/auth.py)): a scope string is now split on U+0020 only, as RFC 6749 section 3.3 defines, so a tab, newline or U+00A0 stays inside one scope token; and the first claim present among `scope`, `scp` and `permissions` wins, so an empty `scope` grants nothing. Tokens with tab- or newline-separated scopes, or with `scope: ""` and grants in `scp` or `permissions`, are now refused those scopes. One is open and needs a token the trusted issuer already signed: `requires_scope` accepts a signed token with no `sub`, `client_id` or `azp`, which the HTTP gateway verifier refuses.
+- 5 of the 45 corpus cases are strict xfails. inj-01, inj-02, inj-03 and inj-05 expect a block, but the gate has no content filter: injection text in an argument does not stop a caller who holds the required scope. inj-26 is a wrong label: it expects a token with a future `iat` to pass, but PyJWT rejects it. The labels were left as written and the test pins each gap.
+- The corpus originally had only structure checks; no case was sent to a tool. The current test dispatches every case through the real `JWTAuth` and `requires_scope` gate and mints a real token for cases that name a token property (inj-08 expired, inj-11 read-only, inj-21 RS256, inj-26 future `iat`).
+- An outside adversarial review of the gate (cases inj-31 to inj-45, added 2026-11-17) found no bypass and five minor behaviors. Four are fixed with tests: non-string credentials now get a refusal and an audit line ([`test_auth_credential_types.py`](tests/test_framework/test_auth_credential_types.py)); the `aud` warning now says PyJWT refuses tokens that carry `aud` when none is configured; scope strings split on U+0020 only, as RFC 6749 section 3.3 defines; and the first claim present among `scope`, `scp` and `permissions` wins, so an empty `scope` grants nothing (inj-41, inj-43 and inj-13 changed outcome with these fixes on 2026-11-20). The fifth is open: see the first item under Limits.
+- The README used to headline a 3.1x cache speedup from a 2026-04-25 run. Rerunning the same script on 2026-11-17 gave 2.0x to 2.2x, so the table shows the new run and [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) keeps the old one as history.
 
 **Limits:**
 
@@ -203,19 +193,38 @@ INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_
 - [GitHub tag v0.4.0](https://github.com/ChunkyTortoise/mcp-server-toolkit/releases/tag/v0.4.0) is a source snapshot of this version. The supported Quickstart installs a checkout of `main`; the PyPI preview does not include the current code.
 - The architecture image is illustrative, not a captured trace.
 - Spans are recorded automatically by `cached_tool`, `rate_limited_tool`, `auth_tool` and `traced_tool`. A plain `@mcp.tool()` call is not instrumented unless you call `telemetry.span()` yourself. Spans stay in memory unless you call `initialize(use_otel=True)` with an OTLP endpoint configured; external OTLP export has not been verified against a hosted backend ([verification script and hosted steps ready](examples/observability/README.md#verify-an-otlp-deployment); the claims ledger carries the claim as `historical`). The span attribute for cache hits is `cache_hit`; a `cost_usd` attribute appears only when you record cost on the span.
-- `rate_limited_tool` falls back to one shared `"default"` bucket, with a warning log, when the call carries no `caller_id`, `client_id` or `user_id`. The default limiter is in-process, so separate server processes keep separate counters. [`RedisSlidingWindow`](mcp_toolkit/framework/rate_limiter.py) ([ADR-0005](docs/adr/ADR-0005-rate-limit-distribution.md)) is the opt-in Redis backend behind the `redis` extra: it raises on connectivity errors unless you pass `fallback_to_memory=True`, which silently returns to per-process limits. Its windows are scored by wall clock, so clock skew between instances shifts window edges.
-- Redis cache fallback is opt-in, not silent: `fallback_to_memory=False` is the default and a typed `_REDIS_TRANSIENT` exception signals a recoverable failure.
+- `rate_limited_tool` falls back to one shared `"default"` bucket, with a warning log, when the call carries no `caller_id`, `client_id` or `user_id`. The default limiter is in-process, so separate server processes keep separate counters. [`RedisSlidingWindow`](mcp_toolkit/framework/rate_limiter.py) ([ADR-0005](docs/adr/ADR-0005-rate-limit-distribution.md)) is the opt-in Redis backend behind the `redis` extra: it raises on connectivity errors unless you pass `fallback_to_memory=True`, which silently returns to per-process limits. Its windows are scored by wall clock, so clock skew between instances shifts window edges. Redis cache fallback is opt-in too: `fallback_to_memory=False` is the default and a typed `_REDIS_TRANSIENT` exception signals a recoverable failure.
 - The database server runs the same sqlglot validator on every `run_sql` call and on generated SQL before it reaches the client, and `PostgresClient.fetch_bounded` runs it again with a one-statement rule ([`server.py`](mcp_toolkit/servers/database_query/server.py)). It is defense in depth for this server, not a framework-wide guard for other tools; the read-only role is what holds.
 - The SQL allowlist is defense in depth, not a security boundary. A function list can't be complete, so connect with a read-only Postgres role as well (for example `default_transaction_read_only = on`, or a role with only `SELECT` grants).
 - Callers that share one database role can read each other's SQL text in `pg_stat_activity` (an integration test shows it). Use one role per caller, or revoke access to that view for the role.
+- Each tool name can be registered once. Stacking two toolkit decorators on one function (for example `cached_tool` over `auth_tool`) raises `ValueError` at import instead of silently dropping one guard ([`base_server.py`](mcp_toolkit/framework/base_server.py)). `cached_tool` also refuses authenticated HTTP calls with `Forbidden`, because the shared local cache has no tenant boundary, so it is for local and stdio servers only.
 - `auth_tool` and `requires_scope` read the token from a tool argument, so the token passes through the model's context. That suits local and stdio servers. For a hosted server, use the [HTTP gateway](#hosted-http-gateway), which authenticates at the transport.
 - `OAuthAuth` is a deprecated test-only stub; use `JWTAuth`.
 - Several pre-built servers default to mock clients so they run without credentials: `crm_ghl` uses `MockGHLClient` and `gemini_embedding` uses a deterministic `MockEmbeddingClient`. The `multi_llm` router skips any provider whose API key is not set.
-
 - The nightly LLM-as-judge run needs an `ANTHROPIC_API_KEY` repository secret; without it the judge is skipped.
 - The seeded RAG walkthrough ([examples/README.md](examples/README.md#seeded-rag-walkthrough)) uses deterministic demo vectors, fixed ranked sources and a template answer. It is a standalone pipeline example, not MCP tool dispatch, and not a verified semantic-search integration. Its HTML preview is an illustration that does not run Python, retrieve documents or call a model.
 - The Jaeger trace screenshot comes from real `TelemetryProvider` spans emitted by a seeding script; the Jaeger-style HTML preview is a static local artifact, not a hosted dashboard. The observability Render blueprint is committed but not deployed; [`verify_otlp.py`](examples/observability/verify_otlp.py) is the scripted end-to-end check awaiting that deploy.
 - [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md) is a synthetic trace walkthrough with explicit evidence boundaries. Its earlier production latency, cost, cache-hit and scale figures had no committed load-test artifact and were removed.
+
+## Results
+
+The auth and scope gate is tested against a 45-case adversarial corpus (prompt injection, token forgery, scope escalation, cache poisoning, data exfiltration). Its outcome matches the corpus label on 40 of 45 cases; the other 5 known gaps are strict xfail tests, listed under [limits](#decisions-failures-limits). Reproduce with `uv run pytest tests/gates/test_gate_safety.py -q`. Every number below comes from a committed file or a command that needs no API key and no network.
+
+| Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
+|---|---|---|---|---|---|---|---|
+| Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
+| Test suite | **1154 passed**, **32 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1192** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
+| Line coverage of `mcp_toolkit` | **88.46%** (CI floor **80%**) | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
+| Multi-LLM routing checks | **26/26** | 26 | [`evals/`](evals/) | 2026-11-17 | none (providers mocked) | n/a | `uv run python evals/run_evals.py` |
+| Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-11-17 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
+| In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |
+
+Python 3.13.11, macOS arm64 (Apple M4). The cache row measures decorator overhead around a tool that only awaits `asyncio.sleep(0)`, not tool work; repeat runs printed 2.0x to 2.2x. Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and `python scripts/check_claims.py --check` fails CI when a README number has no entry. Scope and gaps: [Decisions, failures, limits](#decisions-failures-limits).
+
+<p align="center">
+  <img src="./docs/assets/terminal-demo.png" width="720" alt="Terminal capture. uv run python examples/guarded_tool.py prints order 42: shipped for the call with a valid scoped token, then Error executing tool get_order: Unauthorized: malformed token for the forged one. uv run pytest on tests/gates/test_gate_safety.py then reports its passes and its strict xfails, the known gaps." />
+</p>
+<p align="center"><sub>Real output of the two commands shown. Regenerate with <code>uv run --with pillow python scripts/render_terminal_demo.py</code>.</sub></p>
 
 ## Roadmap
 

@@ -54,3 +54,23 @@ def test_merge_does_not_print_existing_secrets(tmp_path: Path) -> None:
     servers = json.loads(config.read_text())["mcpServers"]
     assert servers["other"]["env"]["API_KEY"] == DUMMY_KEY
     assert {"web-scraping", "file-processing", "multi-llm"} <= set(servers)
+
+
+def test_merged_config_is_owner_only_and_leaves_no_temp_file(tmp_path: Path) -> None:
+    config = _config_path(tmp_path)
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"mcpServers": {"other": {"env": {"API_KEY": DUMMY_KEY}}}}))
+    config.chmod(0o644)
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (config.stat().st_mode & 0o777) == 0o600
+    assert [p.name for p in config.parent.iterdir()] == [config.name]
+
+
+def test_new_config_is_owner_only(tmp_path: Path) -> None:
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (_config_path(tmp_path).stat().st_mode & 0o777) == 0o600
