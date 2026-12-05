@@ -1,6 +1,6 @@
 version: 1
 updated: "2026-12-03"
-baseline: "origin/main @ b2367de (PR #103 merged)"
+baseline: "origin/main @ ac60cdc (PR #104 merged)"
 # Claims ledger: the single source of truth for every public number.
 #
 # Rule: a number may appear in a public document only if it has an entry here
@@ -44,15 +44,15 @@ allow:
 claims:
   - id: test-suite-passed
     statement: Tests passing in this tree with the development extras installed.
-    value: "1152 passed"
-    match: ["1152 passed"]
+    value: "1154 passed"
+    match: ["1154 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1152 passed"
+    expect: "1154 passed"
     date: "2026-12-03"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-03 at origin/main b2367de plus the test-hygiene fixes (6 xfailed, 1190 collected). The 32 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and two Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-03 at origin/main ac60cdc plus the setup.sh permission tests (6 xfailed, 1192 collected). The 32 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and two Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     statement: Tests skipped in the same run.
     value: "32 skipped"
@@ -65,12 +65,12 @@ claims:
     scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (17 client tests plus 13 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-collected
     statement: Tests collected, including skipped ones.
-    value: "1190"
-    match: ["1190"]
+    value: "1192"
+    match: ["1192"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1190 tests collected"
+    expect: "1192 tests collected"
     date: "2026-12-03"
     status: verified
     scope: Published in the README Results table, dated 2026-12-03. Includes the 32 integration tests that skip without INTEGRATION=1.

@@ -64,7 +64,11 @@ if [[ -f "$CONFIG_FILE" ]]; then
     echo "Merging into existing config: $CONFIG_FILE"
     # Merge in Python (handles the nested mcpServers key safely). The merged
     # config can hold API keys, so print only the names of the servers set.
-    NEW_SERVERS="$NEW_SERVERS" CONFIG_FILE="$CONFIG_FILE" "$PYTHON_BIN" - > "$CONFIG_FILE.tmp" <<'PYEOF'
+    # mktemp creates the file with mode 0600 in the same directory, so the final
+    # mv is an atomic rename on one filesystem and the keys are never world-readable.
+    TMP_CONFIG="$(mktemp "$CONFIG_DIR/.claude_desktop_config.XXXXXX")"
+    trap 'rm -f "$TMP_CONFIG"' EXIT
+    NEW_SERVERS="$NEW_SERVERS" CONFIG_FILE="$CONFIG_FILE" "$PYTHON_BIN" - > "$TMP_CONFIG" <<'PYEOF'
 import json, os, sys
 
 with open(os.environ["CONFIG_FILE"]) as handle:
@@ -76,10 +80,12 @@ existing.setdefault("mcpServers", {}).update(new_servers)
 print(json.dumps(existing, indent=2))
 print("Servers added or updated: " + ", ".join(new_servers), file=sys.stderr)
 PYEOF
-    mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
+    chmod 600 "$TMP_CONFIG"
+    mv "$TMP_CONFIG" "$CONFIG_FILE"
+    trap - EXIT
 else
     echo "Creating new config: $CONFIG_FILE"
-    cat > "$CONFIG_FILE" <<JSONEOF
+    ( umask 077; cat > "$CONFIG_FILE" ) <<JSONEOF
 {
     "mcpServers": $NEW_SERVERS
 }
