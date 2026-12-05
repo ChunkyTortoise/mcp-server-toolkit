@@ -92,11 +92,11 @@ class TestJWTAuthHS256:
 
     @pytest.fixture
     def jwt_auth(self):
-        return JWTAuth(secret="super-secret", issuer="test-issuer")
+        return JWTAuth(secret="super-secret-key-for-the-hs256-tests", issuer="test-issuer")
 
     def _make_token(
         self,
-        secret: str = "super-secret",
+        secret: str = "super-secret-key-for-the-hs256-tests",
         sub: str = "client-1",
         scopes: list | None = None,
         issuer: str = "test-issuer",
@@ -132,7 +132,7 @@ class TestJWTAuthHS256:
 
         import jwt
         payload = {"sub": "u1", "scp": ["read", "admin"], "iss": "test-issuer", "exp": time.time() + 3600}
-        token = jwt.encode(payload, "super-secret", algorithm="HS256")
+        token = jwt.encode(payload, "super-secret-key-for-the-hs256-tests", algorithm="HS256")
         result = await jwt_auth.authenticate(token)
         assert "admin" in result.scopes
 
@@ -153,7 +153,7 @@ class TestJWTAuthHS256:
         assert "expired" in result.error.lower()
 
     async def test_wrong_secret(self, jwt_auth):
-        token = self._make_token(secret="wrong-secret")
+        token = self._make_token(secret="wrong-secret-key-for-the-hs256-tests-")  # gitleaks:allow (throwaway test value)
         result = await jwt_auth.authenticate(token)
         assert result.authenticated is False
 
@@ -185,7 +185,7 @@ class TestRequiresScope:
 
     @pytest.fixture
     def hs_auth(self):
-        return JWTAuth(secret="test-secret")
+        return JWTAuth(secret="requires-scope-test-secret-32-bytes-min")
 
     def _token(self, scopes: list[str]) -> str:
         import time
@@ -193,7 +193,7 @@ class TestRequiresScope:
         import jwt
         return jwt.encode(
             {"sub": "u1", "scope": " ".join(scopes), "exp": time.time() + 3600},
-            "test-secret", algorithm="HS256",
+            "requires-scope-test-secret-32-bytes-min", algorithm="HS256",
         )
 
     async def test_allows_with_correct_scope(self, hs_auth):
@@ -255,3 +255,27 @@ async def test_api_key_audit_hashes_identity_without_changing_auth_result(
     assert "client_id" not in entries[0]
     assert client_id not in caplog.text
     assert key not in caplog.text
+
+
+class TestHS256SecretLength:
+    """RFC 7518 section 3.2: an HS256 secret shorter than 32 bytes is refused."""
+
+    @pytest.mark.parametrize("secret", ["hunter2-short", "q7-throwaway", "x" * 31, "é" * 15])
+    def test_short_secret_raises_without_echoing_it(self, secret):
+        with pytest.raises(ValueError, match="at least 32 bytes") as excinfo:
+            JWTAuth(secret=secret)
+        assert secret not in str(excinfo.value)
+
+    @pytest.mark.parametrize("secret", ["x" * 32, "x" * 64, "é" * 16])
+    def test_secret_of_32_bytes_or_more_is_accepted(self, secret):
+        # "é" * 16 is 16 characters but 32 UTF-8 bytes, the length PyJWT hands to HMAC.
+        JWTAuth(secret=secret, audience="api")
+
+    def test_jwks_mode_has_no_secret_to_check(self):
+        JWTAuth(jwks_uri="https://example.com/.well-known/jwks.json", audience="api")
+
+    def test_token_verifier_applies_the_same_minimum(self):
+        from mcp_toolkit.framework.http_auth import JWTTokenVerifier
+
+        with pytest.raises(ValueError, match="at least 32 bytes"):
+            JWTTokenVerifier(secret="ci", audience="http://127.0.0.1:8000/mcp")

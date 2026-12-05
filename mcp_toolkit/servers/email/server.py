@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
+from mcp_toolkit.framework.demo_mode import require_real_client_or_demo
 from mcp_toolkit.servers.email.template_engine import TemplateEngine
 
 mcp = EnhancedMCP("email")
@@ -182,6 +183,14 @@ async def list_templates() -> str:
 
 
 def main() -> None:
+    require_real_client_or_demo(
+        "mcp-toolkit-email",
+        using_mock=isinstance(_client, MockEmailClient),
+        how_to_configure=(
+            "The console script has no credential wiring; write a small server module that "
+            "calls configure(client=SMTPEmailClient(...)) or GmailEmailClient(...) and runs mcp."
+        ),
+    )
     mcp.run()
 
 

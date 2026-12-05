@@ -23,12 +23,12 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.10+. No API key, no network 
 
 ```bash
 git clone https://github.com/ChunkyTortoise/mcp-server-toolkit.git && cd mcp-server-toolkit
-uv sync --frozen --extra dev
+uv sync --frozen
 uv run pytest -q
 uv run python examples/verified_cache.py
 ```
 
-The test run should end with `1162 passed, 34 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip instead of uv: `pip install -e ".[dev]"`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
+The test run should end with `1226 passed, 34 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip 25.1 or newer instead of uv: `pip install -e ".[all]" --group dev`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
 
 Inspect the example server in the MCP Inspector (needs Node.js):
 
@@ -50,7 +50,7 @@ pip install -e ".[telemetry]"      # + OpenTelemetry + OTLP exporter
 pip install -e ".[gmail]"          # + Gmail client
 pip install -e ".[gcal]"           # + Google Calendar client
 pip install -e ".[all]"            # database, web, files, redis, auth, telemetry
-pip install -e ".[dev]"            # [all] + tests and lint tooling (gmail and gcal are separate)
+pip install -e ".[all]" --group dev  # contributors: [all] + test, lint and type tools (needs pip 25.1+)
 ```
 
 The example below needs only `".[auth]"`.
@@ -141,7 +141,7 @@ Usage snippets for each server and framework feature: [examples/README.md](examp
 | **Five gates** | Schema, security, semantic, scale and safety suites ([`tests/gates/`](tests/gates/)) | Part of the test suite |
 | **Adversarial corpus** | Structure checks on the corpus ([`test_corpus.py`](tests/adversarial/test_corpus.py)); every case dispatched through the real gate, outcome compared with `expected_blocked`, 5 known gaps pinned as strict xfail ([`test_gate_safety.py`](tests/gates/test_gate_safety.py)) | Part of the test suite |
 | **Lint and types** | `ruff check mcp_toolkit tests` with a pinned rule set, then `pyright` on `mcp_toolkit` | Every CI run; a weekly [lint canary](.github/workflows/lint-canary.yml) tries the newest ruff without blocking |
-| **Routing evals** | `python evals/run_evals.py`: deterministic multi-LLM routing checks, no API key | Every CI run |
+| **Routing evals** | `python evals/run_evals.py`: multi-LLM routing cases run through the production `query_cheap` and `query_best` tools with stub providers (no API key), plus 1 pinned expected fail | Every CI run |
 | **Wheel check** | Builds the wheel and sdist, installs the wheel into a clean venv, imports `EnhancedMCP`, boots the installed gateway and compares an SDK client transcript with the committed one | Every CI run |
 | **Redis integration** | The 4 real-Redis rate-limiter tests ([`test_rate_limiter_redis.py`](tests/test_framework/test_rate_limiter_redis.py)): shared counter, reset, key TTL of one window and real-time window expiry, against a `redis:7` service container; the job fails if any test is skipped | Every CI run, `redis` job |
 | **Deterministic smoke checks** | `python evals/quality/runner.py`: 10 fixed checks (routing, cost, JWT, cache). `--judge` adds LLM-as-judge scoring on manual dispatch with a key; no judged run is committed | [Nightly workflow](.github/workflows/evals-nightly.yml) |
@@ -149,7 +149,7 @@ Usage snippets for each server and framework feature: [examples/README.md](examp
 Run the same checks locally:
 
 ```bash
-pip install -e ".[dev]" pyright
+pip install -e ".[all]" --group dev   # pytest, ruff, pinned pyright
 ruff check mcp_toolkit tests
 pyright mcp_toolkit
 pytest tests/ -q --cov=mcp_toolkit   # CI also enforces the coverage floor in Results
@@ -200,8 +200,10 @@ INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_
 - Callers that share one database role can read each other's SQL text in `pg_stat_activity` (an integration test shows it). Use one role per caller, or revoke access to that view for the role.
 - Each tool name can be registered once. Stacking two toolkit decorators on one function (for example `cached_tool` over `auth_tool`) raises `ValueError` at import instead of silently dropping one guard ([`base_server.py`](mcp_toolkit/framework/base_server.py)). `cached_tool` also refuses authenticated HTTP calls with `Forbidden`, because the shared local cache has no tenant boundary, so it is for local and stdio servers only.
 - `auth_tool` and `requires_scope` read the token from a tool argument, so the token passes through the model's context. That suits local and stdio servers. For a hosted server, use the [HTTP gateway](#hosted-http-gateway), which authenticates at the transport.
-- `OAuthAuth` is a deprecated test-only stub; use `JWTAuth`.
-- Several pre-built servers default to mock clients so they run without credentials: `crm_ghl` uses `MockGHLClient` and `gemini_embedding` uses a deterministic `MockEmbeddingClient`. The `multi_llm` router skips any provider whose API key is not set.
+- `OAuthAuth` is a deprecated test-only stub, no longer exported from `mcp_toolkit`; use `JWTAuth`. `JWTAuth(secret=...)` and the gateway refuse an HS256 secret shorter than 32 bytes.
+- Four pre-built servers default to in-memory mock clients: `email` (`MockEmailClient`, two canned inbox messages, sends go nowhere), `calendar` (`MockCalendarProvider`), `crm_ghl` (`MockGHLClient`) and `gemini_embedding` (a deterministic `MockEmbeddingClient`). Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`) exit with status 2 instead of starting on a mock, unless `MCP_TOOLKIT_DEMO=1` is set or, for `-embedding`, `GEMINI_API_KEY` is. Importing the modules and calling their tools directly still uses the mock, which is what the tests do. The `multi_llm` router skips any provider whose API key is not set.
+- In-memory state is bounded: `InMemoryCache` holds at most 10,000 entries (expired first, then least recently used) and the in-process rate limiter at most 10,000 caller buckets. Evicting a live bucket forgets that caller's recent calls, so size `max_keys` above the callers active in one window.
+- `query_cheap` is a `cached_tool`, so its error string (`Error: No cheap providers available.`) is cached for 300 s: an identical call after providers recover still returns the error. The routing evals pin this as an expected fail (`cheap-xfail-01`).
 - The nightly LLM-as-judge run needs an `ANTHROPIC_API_KEY` repository secret; without it the judge is skipped.
 - The seeded RAG walkthrough ([examples/README.md](examples/README.md#seeded-rag-walkthrough)) uses deterministic demo vectors, fixed ranked sources and a template answer. It is a standalone pipeline example, not MCP tool dispatch, and not a verified semantic-search integration. Its HTML preview is an illustration that does not run Python, retrieve documents or call a model.
 - The Jaeger trace screenshot comes from real `TelemetryProvider` spans emitted by a seeding script; the Jaeger-style HTML preview is a static local artifact, not a hosted dashboard. The observability Render blueprint is committed but not deployed; [`verify_otlp.py`](examples/observability/verify_otlp.py) is the scripted end-to-end check awaiting that deploy.
@@ -214,10 +216,10 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1162 passed**, **34 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1202** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
-| Line coverage of `mcp_toolkit` | **88.46%** (CI floor **80%**) | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
-| Multi-LLM routing checks | **26/26** | 26 | [`evals/`](evals/) | 2026-11-17 | none (providers mocked) | n/a | `uv run python evals/run_evals.py` |
-| Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-11-17 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
+| Test suite | **1226 passed**, **34 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1266** collected | [`tests/`](tests/) | 2026-12-03 | none | n/a | `uv run pytest -q` |
+| Line coverage of `mcp_toolkit` | **88%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
+| Multi-LLM routing checks | **28/28**, plus 1 expected fail pinned | 29 | [`evals/`](evals/) | 2026-12-04 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
+| Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-12-04 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
 | In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |
 
 Python 3.13.11, macOS arm64 (Apple M4). The cache row measures decorator overhead around a tool that only awaits `asyncio.sleep(0)`, not tool work; repeat runs printed 2.0x to 2.2x. Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and `python scripts/check_claims.py --check` fails CI when a README number has no entry. Scope and gaps: [Decisions, failures, limits](#decisions-failures-limits).

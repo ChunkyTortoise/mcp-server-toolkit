@@ -77,25 +77,30 @@ all = [
     "mcp-server-toolkit[auth]",
     "mcp-server-toolkit[telemetry]",
 ]
+
+[dependency-groups]
+# Tooling for contributors and CI. Not an extra: `pip install mcp-server-toolkit[dev]`
+# used to pull test and lint tools into user environments. Install with
+# `uv sync --frozen` (the dev group is on by default) or, with pip 25.1 or newer,
+# `pip install -e ".[all]" --group dev`.
 dev = [
     "mcp-server-toolkit[all]",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.3,<0.18",
+    # Pinned: a new pyright release adds checks and turns a green gate red without a
+    # code change. CI and `make type-check` both use this one type checker.
+    "pyright==1.1.414",
     # scripts/check_claims.py parses docs/claims.yaml; nothing in the current
     # dependency set reads YAML, and a hand-rolled parser would break on
     # legitimate ledger entries. Dev-only: the runtime package does not need it.
     "pyyaml>=6.0",
-    "mypy>=1.13",
-    "types-pyyaml",
 ]
 
-[tool.mypy]
-check_untyped_defs = true
-warn_unused_ignores = true
-ignore_missing_imports = true
-files = ["mcp_toolkit"]
+[tool.pyright]
+pythonVersion = "3.10"
+include = ["mcp_toolkit"]
 
 [tool.coverage.run]
 source = ["mcp_toolkit"]
@@ -108,6 +113,7 @@ fail_under = 80
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py310"

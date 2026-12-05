@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +27,11 @@ class _BucketEntry:
     """Tracks calls within a time window."""
 
     timestamps: list[float] = field(default_factory=list)
+    window_seconds: int = 0
+
+
+#: Default bound on distinct keys (callers) held by :class:`InMemorySlidingWindow`.
+DEFAULT_MAX_KEYS = 10_000
 
 
 class InMemorySlidingWindow:
@@ -34,20 +40,35 @@ class InMemorySlidingWindow:
     The default store for :class:`RateLimiter`, and the ``fallback_to_memory``
     fallback inside :class:`RedisSlidingWindow`. Counters are never shared with
     other processes.
+
+    Memory is bounded two ways. A bucket never holds more than ``limit``
+    timestamps, because refused calls are not recorded. The number of buckets is
+    capped at ``max_keys``: when a new key would exceed it, buckets whose window
+    has fully passed are dropped, and if the table is still full the least
+    recently used bucket is evicted. Evicting a live bucket forgets that
+    caller's recent calls, so size ``max_keys`` above the number of callers
+    active inside one window.
     """
 
-    def __init__(self) -> None:
-        self._buckets: dict[str, _BucketEntry] = {}
+    def __init__(self, max_keys: int = DEFAULT_MAX_KEYS) -> None:
+        if max_keys < 1:
+            raise ValueError("max_keys must be at least 1")
+        self._max_keys = max_keys
+        # Ordered by last use, oldest first, so eviction is O(1).
+        self._buckets: OrderedDict[str, _BucketEntry] = OrderedDict()
+        self._evictions = 0
 
     def record(self, key: str, limit: int, window_seconds: int) -> bool:
         """Record one call and return whether it is within the limit."""
         now = time.monotonic()
         cutoff = now - window_seconds
 
-        if key not in self._buckets:
-            self._buckets[key] = _BucketEntry()
-
-        bucket = self._buckets[key]
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            self._make_room(now)
+            bucket = self._buckets[key] = _BucketEntry()
+        self._buckets.move_to_end(key)
+        bucket.window_seconds = window_seconds
         bucket.timestamps = [ts for ts in bucket.timestamps if ts > cutoff]
 
         if len(bucket.timestamps) >= limit:
@@ -55,6 +76,29 @@ class InMemorySlidingWindow:
 
         bucket.timestamps.append(now)
         return True
+
+    def _make_room(self, now: float) -> None:
+        """Keep the table below ``max_keys`` before a new bucket is added."""
+        if len(self._buckets) < self._max_keys:
+            return
+        # Oldest-used first: drop buckets whose window has fully passed, and stop at the
+        # first one that is still inside its window.
+        while self._buckets:
+            key, bucket = next(iter(self._buckets.items()))
+            last = bucket.timestamps[-1] if bucket.timestamps else float("-inf")
+            if last > now - bucket.window_seconds:
+                break
+            del self._buckets[key]
+        while len(self._buckets) >= self._max_keys:
+            self._buckets.popitem(last=False)
+            self._evictions += 1
+            if self._evictions == 1 or self._evictions % 1000 == 0:
+                logger.warning(
+                    "Rate-limit table is full (%d keys); evicted a live bucket "
+                    "(%d evictions so far).",
+                    self._max_keys,
+                    self._evictions,
+                )
 
     @property
     def size(self) -> int:
@@ -240,10 +284,11 @@ class RateLimiter:
         self,
         default_config: RateLimitConfig | None = None,
         backend: RedisSlidingWindow | None = None,
+        max_keys: int = DEFAULT_MAX_KEYS,
     ) -> None:
         self._default = default_config or RateLimitConfig()
         self._backend = backend
-        self._memory = InMemorySlidingWindow()
+        self._memory = InMemorySlidingWindow(max_keys=max_keys)
         self._configs: dict[str, RateLimitConfig] = {}
 
     def configure(self, key: str, max_calls: int, window_seconds: int) -> None:

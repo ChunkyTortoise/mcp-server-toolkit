@@ -5,7 +5,7 @@ all: lint test
 ci: lint type-check test evals
 
 install:
-	pip install -e ".[all,dev]"
+	pip install -U pip && pip install -e ".[all]" --group dev
 
 test:
 	python -m pytest tests/ -v --tb=short --cov=mcp_toolkit --cov-report=term-missing --cov-fail-under=80
@@ -17,7 +17,7 @@ fmt:
 	ruff format .
 
 type-check:
-	pyright --pythonversion 3.10 mcp_toolkit
+	pyright mcp_toolkit
 
 benchmark:
 	python benchmarks/bench_cache.py

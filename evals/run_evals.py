@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Routing eval runner for mcp-server-toolkit.
 
-Tests routing priority logic and circuit breaker behavior without live API calls.
-All providers are stubbed -- no API keys required.
+Routing cases call the production ``query_cheap`` and ``query_best`` tools
+(servers/multi_llm/server.py) through the in-process MCP client with stub
+providers, so a bug in the real fallback loop fails an eval. No live API calls,
+no API keys. A case with ``"expected_fail": true`` pins a known gap: it must
+fail, and a pass is reported as an error so the pin gets removed.
 
 Usage:
     python evals/run_evals.py
@@ -18,14 +21,12 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
 
 # Add repo root to path when running directly
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from evals.routing_harness import StubProvider, call_route, parse_route, stub_providers, trip
 from mcp_toolkit.servers.multi_llm.models import CircuitBreaker, ProviderName
-from mcp_toolkit.servers.multi_llm.router import BEST_PRIORITY, CHEAP_PRIORITY
 
 
 @dataclass
@@ -38,99 +39,68 @@ class EvalResult:
     error: str = ""
 
 
-def _make_provider(default_model: str) -> Any:
-    """Return a stub provider with a working circuit breaker."""
-    p = MagicMock()
-    p.default_model = default_model
-    p.circuit_breaker = CircuitBreaker()
-    return p
-
-
-def _make_providers(scenario: str) -> dict[ProviderName, Any]:
-    """Build a provider map for the given scenario name."""
-    all_providers = {
-        ProviderName.GEMINI: _make_provider("gemini-2.5-pro"),
-        ProviderName.OPENAI: _make_provider("gpt-5.5"),
-        ProviderName.XAI: _make_provider("grok-4.20-0309-non-reasoning"),
+def _make_providers(scenario: str) -> dict[ProviderName, StubProvider]:
+    """Build the stub provider map for the named scenario."""
+    providers = stub_providers()
+    only = {
+        "openai_only": ProviderName.OPENAI,
+        "gemini_only": ProviderName.GEMINI,
+        "xai_only": ProviderName.XAI,
     }
-
     if scenario == "all_providers":
-        return all_providers
-
-    if scenario == "openai_only":
-        return {ProviderName.OPENAI: all_providers[ProviderName.OPENAI]}
-
-    if scenario == "gemini_only":
-        return {ProviderName.GEMINI: all_providers[ProviderName.GEMINI]}
-
-    if scenario == "xai_only":
-        return {ProviderName.XAI: all_providers[ProviderName.XAI]}
-
-    if scenario == "gemini_flash_lite_open":
-        # Gemini provider is present but flash-lite circuit is "open"
-        # Simulate by making flash-lite the first entry fail -- we trip the breaker manually.
-        # In CHEAP_PRIORITY: gemini-2.0-flash-lite is first, gemini-2.5-flash is second.
-        # We can't open per-model breakers (breakers are per-provider), so we trip the
-        # Gemini breaker and add a second Gemini entry with a fresh breaker.
-        # Instead, we test the next Gemini model by returning all providers but with
-        # the Gemini breaker tripped and then reset for the second entry.
-        # NOTE: The current router uses per-provider breakers, not per-model.
-        # So "flash-lite circuit open" = "Gemini circuit open" = fallthrough to OpenAI.
-        # This case tests that the router skips to the next *provider* in CHEAP_PRIORITY.
-        providers = {
-            ProviderName.GEMINI: all_providers[ProviderName.GEMINI],
-            ProviderName.OPENAI: all_providers[ProviderName.OPENAI],
-            ProviderName.XAI: all_providers[ProviderName.XAI],
-        }
-        # Trip the Gemini breaker
-        for _ in range(3):
-            providers[ProviderName.GEMINI].circuit_breaker.record_failure()
         return providers
-
-    if scenario == "gemini_all_open":
-        providers = {
-            ProviderName.GEMINI: all_providers[ProviderName.GEMINI],
-            ProviderName.OPENAI: all_providers[ProviderName.OPENAI],
-            ProviderName.XAI: all_providers[ProviderName.XAI],
-        }
-        for _ in range(3):
-            providers[ProviderName.GEMINI].circuit_breaker.record_failure()
+    if scenario in only:
+        return {only[scenario]: providers[only[scenario]]}
+    failing = {"gemini_failing": ProviderName.GEMINI, "openai_failing": ProviderName.OPENAI}
+    if scenario in failing:
+        providers[failing[scenario]].fail = True
         return providers
-
-    if scenario == "gemini_and_openai_open":
-        providers = {
-            ProviderName.GEMINI: all_providers[ProviderName.GEMINI],
-            ProviderName.OPENAI: all_providers[ProviderName.OPENAI],
-            ProviderName.XAI: all_providers[ProviderName.XAI],
-        }
-        for _ in range(3):
-            providers[ProviderName.GEMINI].circuit_breaker.record_failure()
-            providers[ProviderName.OPENAI].circuit_breaker.record_failure()
+    tripped = {
+        "gemini_flash_lite_open": [ProviderName.GEMINI],
+        "gemini_all_open": [ProviderName.GEMINI],
+        "gemini_and_openai_open": [ProviderName.GEMINI, ProviderName.OPENAI],
+        "openai_open": [ProviderName.OPENAI],
+        "all_open": [ProviderName.GEMINI, ProviderName.OPENAI, ProviderName.XAI],
+    }
+    if scenario in tripped:
+        for name in tripped[scenario]:
+            trip(providers[name])
         return providers
-
-    if scenario == "openai_open":
-        providers = {
-            ProviderName.GEMINI: all_providers[ProviderName.GEMINI],
-            ProviderName.OPENAI: all_providers[ProviderName.OPENAI],
-            ProviderName.XAI: all_providers[ProviderName.XAI],
-        }
-        for _ in range(3):
-            providers[ProviderName.OPENAI].circuit_breaker.record_failure()
-        return providers
-
     raise ValueError(f"Unknown scenario: {scenario}")
 
 
-def _select_route(
-    priority_list: list[tuple[ProviderName, str]],
-    providers: dict[ProviderName, Any],
-) -> tuple[str, str] | None:
-    """Apply the router priority logic and return (provider_name, model) or None."""
-    for pn, model in priority_list:
-        p = providers.get(pn)
-        if p is not None and not p.circuit_breaker.is_open():
-            return (pn.value, model)
-    return None
+def _recovery_after_outage(tool: str) -> tuple[str, str]:
+    """Total outage, then every provider recovers: what does the next identical call return?
+
+    Returns (expected, actual). The tool should answer from the first provider once
+    the providers are back. ``cached_tool`` on ``query_cheap`` caches the error
+    string instead, so this case is pinned as an expected fail.
+    """
+    from mcp_toolkit.servers.multi_llm import server as multi_llm
+
+    providers = stub_providers()
+    for p in providers.values():
+        p.fail = True
+    asyncio.run(call_route(tool, providers))
+    for p in providers.values():
+        p.fail = False
+        p.circuit_breaker = CircuitBreaker()
+    multi_llm.configure(providers=dict(providers))  # type: ignore[arg-type]
+    try:
+        from mcp_toolkit.framework.testing import MCPTestClient
+
+        # Same prompt as the outage call, and the cache is deliberately not cleared.
+        text = asyncio.run(MCPTestClient(multi_llm.mcp).call_tool(tool, {"prompt": "hi"}))
+    finally:
+        multi_llm.configure(providers={})
+        asyncio.run(multi_llm.mcp.rate_limiter.reset_all())
+    route = parse_route(str(text))
+    return "an answer from a recovered provider", f"{route[0]}/{route[1]}" if route else str(text)
+
+
+def parse_route_ok(actual: str) -> bool:
+    """True when ``actual`` looks like ``provider/model`` and not an error string."""
+    return "/" in actual and not actual.startswith("Error")
 
 
 def run_case(case: dict) -> EvalResult:
@@ -321,22 +291,26 @@ def run_case(case: dict) -> EvalResult:
                 actual="still closed",
             )
 
-        # Routing cases
-        providers = _make_providers(scenario)
-        priority_list = CHEAP_PRIORITY if tool == "query_cheap" else BEST_PRIORITY
-        result = _select_route(priority_list, providers)
+        # Routing cases: the real tool, stub providers.
+        if scenario == "recovery_after_outage":
+            expected_str, actual_str = _recovery_after_outage(tool)
+            return EvalResult(
+                case_id, description, parse_route_ok(actual_str), expected_str, actual_str
+            )
 
+        providers = _make_providers(scenario)
         expected_provider = case["expected_provider"]
         expected_model = case["expected_model"]
         expected_str = f"{expected_provider}/{expected_model}"
 
+        result = parse_route(asyncio.run(call_route(tool, providers)))
         if result is None:
             return EvalResult(
                 case_id=case_id,
                 description=description,
                 passed=False,
                 expected=expected_str,
-                actual="no route selected (None)",
+                actual="no route selected (error string)",
             )
 
         actual_provider, actual_model = result
@@ -378,14 +352,28 @@ def main() -> int:
         results.append(run_case(case))
     elapsed_ms = (time.monotonic() - start) * 1000
 
-    passed = sum(1 for r in results if r.passed)
-    total = len(results)
+    expected_fail_ids = {c["id"] for c in cases if c.get("expected_fail")}
+    normal = [r for r in results if r.case_id not in expected_fail_ids]
+    pinned = [r for r in results if r.case_id in expected_fail_ids]
+    passed = sum(1 for r in normal if r.passed)
+    total = len(normal)
     pass_rate = passed / total * 100
+    unexpected_pass = [r for r in pinned if r.passed]
 
     print(f"\nmcp-server-toolkit routing evals -- {passed}/{total} passed ({pass_rate:.0f}%)")
+    print(f"Expected fails pinned: {len(pinned) - len(unexpected_pass)}/{len(pinned)}")
     print(f"Elapsed: {elapsed_ms:.1f}ms\n")
 
+    reasons = {c["id"]: c.get("reason", "") for c in cases}
     for r in results:
+        if r.case_id in expected_fail_ids:
+            status = "XPASS" if r.passed else "XFAIL"
+            if args.verbose or r.passed:
+                print(f"  [{status}] {r.case_id}: {r.description}")
+                print(f"         known gap: {reasons[r.case_id]}")
+                print(f"         expected: {r.expected}")
+                print(f"         actual:   {r.actual}")
+            continue
         if args.verbose or not r.passed:
             status = "PASS" if r.passed else "FAIL"
             print(f"  [{status}] {r.case_id}: {r.description}")
@@ -396,6 +384,12 @@ def main() -> int:
                     print(f"         error:    {r.error}")
 
     print()
+    if unexpected_pass:
+        print(
+            f"FAILED: {len(unexpected_pass)} expected-fail case(s) now pass; "
+            "remove the pin from golden_set.jsonl."
+        )
+        return 1
     if passed < total:
         print(f"FAILED: {total - passed} cases did not match expected routing.")
         return 1

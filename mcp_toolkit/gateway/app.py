@@ -16,6 +16,7 @@ from typing import Any
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 
+from mcp_toolkit.framework.auth import check_hs256_secret
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.framework.http_auth import (
     HttpConfigError,
@@ -131,6 +132,11 @@ def main() -> None:
         parser.error(str(exc))
     secret = os.environ.get("MCP_JWT_SECRET") or None
     jwks_uri = os.environ.get("MCP_JWKS_URI") or None
+    if secret:
+        try:
+            check_hs256_secret(secret)
+        except ValueError as exc:
+            parser.error(f"MCP_JWT_SECRET: {exc}")
     if args.print_demo_token is not None:
         if not secret or jwks_uri:
             parser.error("--print-demo-token needs MCP_JWT_SECRET and no MCP_JWKS_URI (demo only)")

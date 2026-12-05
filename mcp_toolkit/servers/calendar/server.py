@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Protocol
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
+from mcp_toolkit.framework.demo_mode import require_real_client_or_demo
 from mcp_toolkit.servers.calendar.availability import AvailabilityFinder, BusinessHours, TimeSlot
 
 mcp = EnhancedMCP("calendar")
@@ -184,6 +185,14 @@ async def delete_event(event_id: str) -> str:
 
 
 def main() -> None:
+    require_real_client_or_demo(
+        "mcp-toolkit-calendar",
+        using_mock=isinstance(_provider, MockCalendarProvider),
+        how_to_configure=(
+            "The console script has no credential wiring; write a small server module that "
+            "calls configure(provider=GoogleCalendarProvider(credentials=...)) and runs mcp."
+        ),
+    )
     mcp.run()
 
 

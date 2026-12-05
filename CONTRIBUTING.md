@@ -10,7 +10,7 @@
 ```bash
 git clone https://github.com/ChunkyTortoise/mcp-server-toolkit
 cd mcp-server-toolkit
-pip install -e ".[dev]"
+pip install -U pip && pip install -e ".[all]" --group dev
 ```
 
 ## Running Tests
@@ -32,10 +32,10 @@ The required coverage floor is 80%, matching [CI](.github/workflows/ci.yml). Pos
 
 ```bash
 ruff check mcp_toolkit tests
-pyright --pythonversion 3.10 mcp_toolkit
+pyright mcp_toolkit
 ```
 
-CI installs `pyright` separately from the development extras. Formatting can be checked with `ruff format --check mcp_toolkit tests`.
+The dev dependency group in `pyproject.toml` pins pyright, so CI and local runs use one version and one type checker. Formatting can be checked with `ruff format --check mcp_toolkit tests`.
 
 Auto-fix:
 ```bash

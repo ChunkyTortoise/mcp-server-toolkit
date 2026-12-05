@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -28,23 +29,49 @@ class CacheBackend(ABC):
     async def clear(self) -> None: ...
 
 
-class InMemoryCache(CacheBackend):
-    """Simple in-memory cache with TTL support."""
+#: Default bound on entries held by :class:`InMemoryCache`.
+DEFAULT_MAX_ENTRIES = 10_000
 
-    def __init__(self) -> None:
-        self._store: dict[str, tuple[Any, float]] = {}
+
+class InMemoryCache(CacheBackend):
+    """In-memory cache with TTL support and a bound on the number of entries.
+
+    Without a bound, a tool that is called with many distinct arguments keeps
+    every result until its TTL passes and then keeps the key forever unless it is
+    read again. ``max_entries`` caps that: when a ``set`` would exceed it, expired
+    entries are dropped first, then the least recently used entry is evicted.
+    A hit counts as a use.
+    """
+
+    def __init__(self, max_entries: int = DEFAULT_MAX_ENTRIES) -> None:
+        if max_entries < 1:
+            raise ValueError("max_entries must be at least 1")
+        self._max_entries = max_entries
+        self._store: OrderedDict[str, tuple[Any, float]] = OrderedDict()
 
     async def get(self, key: str) -> Any | None:
-        if key not in self._store:
+        entry = self._store.get(key)
+        if entry is None:
             return None
-        value, expires_at = self._store[key]
+        value, expires_at = entry
         if time.monotonic() > expires_at:
             del self._store[key]
             return None
+        self._store.move_to_end(key)
         return value
 
     async def set(self, key: str, value: Any, ttl: int = 300) -> None:
         self._store[key] = (value, time.monotonic() + ttl)
+        self._store.move_to_end(key)
+        if len(self._store) > self._max_entries:
+            self._purge_expired()
+        while len(self._store) > self._max_entries:
+            self._store.popitem(last=False)
+
+    def _purge_expired(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, (_v, expires_at) in self._store.items() if now > expires_at]:
+            del self._store[key]
 
     async def delete(self, key: str) -> None:
         self._store.pop(key, None)
@@ -55,6 +82,10 @@ class InMemoryCache(CacheBackend):
     @property
     def size(self) -> int:
         return len(self._store)
+
+    @property
+    def max_entries(self) -> int:
+        return self._max_entries
 
 
 # Exceptions that indicate a transient Redis connectivity issue.

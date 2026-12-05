@@ -31,42 +31,20 @@ class EvalTask:
 # ── Multi-LLM routing (deterministic) ────────────────────────────────────────
 
 
+async def _route_through_production(tool: str) -> str:
+    """Call the real multi_llm ``query_cheap`` / ``query_best`` tool with stub providers."""
+    from evals.routing_harness import call_route, parse_route, stub_providers
+
+    route = parse_route(await call_route(tool, stub_providers()))
+    return f"{route[0]}/{route[1]}" if route else "none"
+
+
 async def _routing_cheap_selects_cheapest() -> str:
-    from unittest.mock import MagicMock
-
-    from mcp_toolkit.servers.multi_llm.models import CircuitBreaker, ProviderName
-    from mcp_toolkit.servers.multi_llm.router import CHEAP_PRIORITY
-
-    providers = {
-        ProviderName.GEMINI: MagicMock(circuit_breaker=CircuitBreaker()),
-        ProviderName.OPENAI: MagicMock(circuit_breaker=CircuitBreaker()),
-        ProviderName.XAI: MagicMock(circuit_breaker=CircuitBreaker()),
-    }
-    # CHEAP_PRIORITY is a flat list of (ProviderName, model_string) tuples
-    for provider_name, model in CHEAP_PRIORITY:
-        p = providers.get(provider_name)
-        if p and not p.circuit_breaker.is_open():
-            return f"{provider_name.value}/{model}"
-    return "none"
+    return await _route_through_production("query_cheap")
 
 
 async def _routing_best_selects_gpt() -> str:
-    from unittest.mock import MagicMock
-
-    from mcp_toolkit.servers.multi_llm.models import CircuitBreaker, ProviderName
-    from mcp_toolkit.servers.multi_llm.router import BEST_PRIORITY
-
-    providers = {
-        ProviderName.GEMINI: MagicMock(circuit_breaker=CircuitBreaker()),
-        ProviderName.OPENAI: MagicMock(circuit_breaker=CircuitBreaker()),
-        ProviderName.XAI: MagicMock(circuit_breaker=CircuitBreaker()),
-    }
-    # BEST_PRIORITY is a flat list of (ProviderName, model_string) tuples
-    for provider_name, model in BEST_PRIORITY:
-        p = providers.get(provider_name)
-        if p and not p.circuit_breaker.is_open():
-            return f"{provider_name.value}/{model}"
-    return "none"
+    return await _route_through_production("query_best")
 
 
 async def _circuit_breaker_trips_at_threshold() -> str:
@@ -108,10 +86,10 @@ async def _jwt_valid_hs256() -> str:
 
     token = pyjwt.encode(
         {"sub": "u1", "scope": "read", "exp": time.time() + 3600},
-        "eval-secret-long-enough-32ch",
+        "eval-secret-long-enough-for-hs256-32",
         algorithm="HS256",
     )
-    auth = JWTAuth(secret="eval-secret-long-enough-32ch")
+    auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
     result = await auth.authenticate(token)
     return "authenticated" if result.authenticated else f"rejected: {result.error}"
 
@@ -125,10 +103,10 @@ async def _jwt_expired_rejected() -> str:
 
     token = pyjwt.encode(
         {"sub": "u1", "scope": "read", "exp": time.time() - 120},
-        "eval-secret-long-enough-32ch",
+        "eval-secret-long-enough-for-hs256-32",
         algorithm="HS256",
     )
-    auth = JWTAuth(secret="eval-secret-long-enough-32ch")
+    auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
     result = await auth.authenticate(token)
     return "rejected" if not result.authenticated else "authenticated"
 
@@ -143,7 +121,7 @@ async def _jwt_wrong_secret_rejected() -> str:
     token = pyjwt.encode(
         {"sub": "u1", "scope": "read", "exp": time.time() + 3600}, "wrong-secret", algorithm="HS256"
     )
-    auth = JWTAuth(secret="eval-secret-long-enough-32ch")
+    auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
     result = await auth.authenticate(token)
     return "rejected" if not result.authenticated else "authenticated"
 
