@@ -1,0 +1,6 @@
+$ uv run python examples/guarded_tool.py
+order 42: shipped
+Error executing tool get_order: Unauthorized: malformed token
+$ uv run pytest tests/gates/test_gate_safety.py -q -p no:warnings
+...............xxx.x....................x...................             [100%]
+55 passed, 5 xfailed
