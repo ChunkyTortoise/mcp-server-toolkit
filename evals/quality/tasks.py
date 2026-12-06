@@ -119,7 +119,9 @@ async def _jwt_wrong_secret_rejected() -> str:
     from mcp_toolkit.framework.auth import JWTAuth
 
     token = pyjwt.encode(
-        {"sub": "u1", "scope": "read", "exp": time.time() + 3600}, "wrong-secret", algorithm="HS256"
+        {"sub": "u1", "scope": "read", "exp": time.time() + 3600},
+        "eval-wrong-secret-long-enough-for-hs256",  # gitleaks:allow (throwaway eval secret)
+        algorithm="HS256",
     )
     auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
     result = await auth.authenticate(token)
