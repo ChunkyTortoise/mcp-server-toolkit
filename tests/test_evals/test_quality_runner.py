@@ -16,6 +16,11 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _without_run_stamp(path: Path) -> list[str]:
+    """The file's lines minus the 'Last run:' timestamp, the only run-dependent line."""
+    return [line for line in path.read_text().splitlines() if not line.startswith("Last run:")]
+
+
 @pytest.mark.asyncio
 async def test_default_run_prints_results_and_leaves_results_md_unchanged(monkeypatch, capsys):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -42,6 +47,11 @@ async def test_write_results_writes_the_given_path(monkeypatch, tmp_path, capsys
     assert target.read_text().startswith("# Quality Eval Results")
     assert _digest(RESULTS) == before
     assert f"Results written to {target}" in capsys.readouterr().out
+    # Drift guard: the committed artifact must be what the runner produces today.
+    assert _without_run_stamp(target) == _without_run_stamp(RESULTS), (
+        "evals/RESULTS.md is out of date with the runner output. Regenerate it with "
+        "`uv run python evals/quality/runner.py --write-results` and commit the file."
+    )
 
 
 def test_write_results_without_a_path_defaults_to_results_md():

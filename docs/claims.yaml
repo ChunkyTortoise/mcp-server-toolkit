@@ -283,17 +283,6 @@ claims:
     status: verified
     scope: >-
       Deterministic mode only; the LLM-as-judge path needs ANTHROPIC_API_KEY and mocks the judge without it. The runner prints to stdout and writes evals/RESULTS.md only with --write-results (W5.5), so the ledger executes it.
-  - id: quality-evals-elapsed
-    statement: Elapsed time recorded with the quality eval run.
-    value: "556 ms"
-    match: ["556 ms"]
-    artifact: evals/RESULTS.md
-    artifact_check: contains
-    executes: false
-    command: "python evals/quality/runner.py"
-    date: "2026-04-26"
-    status: historical
-    scope: One dated run on one machine; the runner rewrites this line each time.
   - id: routing-evals
     headline: true
     statement: Deterministic multi-LLM routing evals run in CI.

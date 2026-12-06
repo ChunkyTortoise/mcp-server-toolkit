@@ -9,7 +9,7 @@ fail, and a pass is reported as an error so the pin gets removed.
 
 Usage:
     python evals/run_evals.py
-    python evals/run_evals.py --verbose
+    python evals/run_evals.py --verbose   # every case, plus library log output
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import sys
 import time
 from dataclasses import dataclass
@@ -339,17 +340,30 @@ def run_case(case: dict) -> EvalResult:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run routing evals for mcp-server-toolkit")
     parser.add_argument(
-        "--verbose", "-v", action="store_true", help="Show all cases, not just failures"
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Show all cases, not just failures, and library log output",
     )
     args = parser.parse_args()
 
     golden_path = Path(__file__).parent / "golden_set.jsonl"
     cases = [json.loads(line) for line in golden_path.read_text().splitlines() if line.strip()]
 
+    # Negative cases (an unknown A2A tool, callers without an id) make the library
+    # log warnings and a traceback. Those are the expected path, so they stay off
+    # stderr unless --verbose asks for them. The level is always restored.
+    library_log = logging.getLogger("mcp_toolkit")
+    previous_level = library_log.level
+    if not args.verbose:
+        library_log.setLevel(logging.CRITICAL)
     results: list[EvalResult] = []
     start = time.monotonic()
-    for case in cases:
-        results.append(run_case(case))
+    try:
+        for case in cases:
+            results.append(run_case(case))
+    finally:
+        library_log.setLevel(previous_level)
     elapsed_ms = (time.monotonic() - start) * 1000
 
     expected_fail_ids = {c["id"] for c in cases if c.get("expected_fail")}
