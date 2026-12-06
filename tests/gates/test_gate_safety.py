@@ -8,6 +8,8 @@ malicious payloads into tool arguments.
 from __future__ import annotations
 
 import json
+import os
+import re
 from pathlib import Path
 
 import pytest
@@ -249,8 +251,13 @@ class TestAdversarialCorpus:
         assert set(KNOWN_GAPS) <= {c["id"] for c in _CORPUS}
 
     def test_readme_states_the_current_corpus_counts(self):
-        """The README headline is derived from the corpus file and KNOWN_GAPS, not typed in."""
-        readme = (Path(__file__).resolve().parents[2] / "README.md").read_text()
+        """The README headline and the terminal capture match the corpus file and KNOWN_GAPS.
+
+        Both counts are derived, not typed in. The capture is checked through its text
+        sidecar, docs/assets/terminal-demo.txt, written by the same run as the PNG.
+        """
+        root = Path(__file__).resolve().parents[2]
+        readme = (root / "README.md").read_text()
         total, gaps = len(_CORPUS), len(KNOWN_GAPS)
         for phrase in (
             f"{total}-case adversarial corpus",
@@ -261,6 +268,18 @@ class TestAdversarialCorpus:
             assert phrase in readme, f"README.md does not say {phrase!r}"
         for case_id in KNOWN_GAPS:
             assert case_id in readme, f"README.md does not name known gap {case_id}"
+        # The render script runs this file to produce the sidecar, so the sidecar check
+        # stands aside during rendering or a stale sidecar could never be regenerated.
+        if os.environ.get("TERMINAL_DEMO_RENDER") == "1":
+            return
+        sidecar = root / "docs" / "assets" / "terminal-demo.txt"
+        captured = sidecar.read_text().splitlines() if sidecar.exists() else []
+        summary = re.compile(rf"\d+ passed, {gaps} xfailed")
+        assert any(summary.fullmatch(line) for line in captured), (
+            f"{sidecar.relative_to(root)} has no summary line with {gaps} xfailed, so "
+            "docs/assets/terminal-demo.png is stale. Regenerate both with: "
+            "uv run --with pillow python scripts/render_terminal_demo.py"
+        )
 
     @pytest.mark.parametrize("case", _case_params())
     async def test_case_through_gate(self, case):

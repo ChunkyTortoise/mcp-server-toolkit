@@ -2,12 +2,15 @@
 
 Usage: uv run --with pillow python scripts/render_terminal_demo.py
 Needs Pillow (the uv command above supplies it). Each command in COMMANDS is run from the
-repository root and its output is drawn verbatim, so the picture can't drift
-from what the code prints. Rerun it whenever the output changes.
+repository root and its output is drawn verbatim. The PNG and a plain-text sidecar
+(terminal-demo.txt, pytest duration removed so it is stable between runs) come from one
+capture, and tests/gates/test_gate_safety.py fails when the sidecar's xfailed count
+differs from len(KNOWN_GAPS). Rerun it whenever the output changes.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -16,6 +19,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "assets" / "terminal-demo.png"
+SIDECAR = OUT.with_suffix(".txt")
+# The pytest summary ends with a wall-clock duration that changes on every run.
+DURATION = re.compile(r" in \d+(?:\.\d+)?s$")
 
 COMMANDS = [
     "uv run python examples/guarded_tool.py",
@@ -46,7 +52,12 @@ def font() -> ImageFont.ImageFont:
 
 
 def run(cmd: str) -> list[str]:
-    done = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True, check=True)
+    # The gate test skips its sidecar check when it sees this variable, so a stale
+    # sidecar cannot block the run that replaces it.
+    env = {**os.environ, "TERMINAL_DEMO_RENDER": "1"}
+    done = subprocess.run(
+        cmd, shell=True, cwd=ROOT, capture_output=True, text=True, check=True, env=env
+    )
     return [line.rstrip() for line in done.stdout.splitlines()]
 
 
@@ -75,7 +86,9 @@ def main() -> None:
         y += LINE
     OUT.parent.mkdir(parents=True, exist_ok=True)
     img.save(OUT, optimize=True)
+    SIDECAR.write_text("".join(f"{DURATION.sub('', text)}\n" for text, _ in lines))
     print(f"wrote {OUT.relative_to(ROOT)} ({width}x{height})")
+    print(f"wrote {SIDECAR.relative_to(ROOT)} ({len(lines)} lines)")
 
 
 if __name__ == "__main__":
