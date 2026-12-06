@@ -7,8 +7,11 @@ Usage:
     python evals/quality/runner.py --category auth # filter by category
     python evals/quality/runner.py --write-results # also write evals/RESULTS.md
     python evals/quality/runner.py --write-results out.md  # write to another path
+    python evals/quality/runner.py --verbose       # task descriptions + library log output
 
 Without --write-results the results markdown goes to stdout and no file changes.
+Library log output (mcp_toolkit warnings and audit lines from the negative cases)
+is hidden unless --verbose is passed.
 
 Exit code 1 if any deterministic task fails.
 """
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import sys
 import time
 from dataclasses import dataclass
@@ -70,7 +74,6 @@ def _format_score(score: JudgeScore | None) -> str:
 def _render_results(results: list[TaskResult], use_judge: bool) -> str:
     passed = sum(1 for r in results if r.passed)
     total = len(results)
-    total_ms = sum(r.elapsed_ms for r in results)
 
     lines = [
         "# Quality Eval Results",
@@ -80,7 +83,7 @@ def _render_results(results: list[TaskResult], use_judge: bool) -> str:
         "",
         "## Summary",
         "",
-        f"**{passed}/{total} tasks passed** | Elapsed: {total_ms:.0f}ms",
+        f"**{passed}/{total} tasks passed**",
         "",
     ]
 
@@ -166,7 +169,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help=f"Write results markdown to PATH (default {DEFAULT_RESULTS_PATH}); stdout otherwise",
     )
-    parser.add_argument("--verbose", "-v", action="store_true")
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Show task descriptions and library log output",
+    )
     return parser
 
 
@@ -188,25 +196,38 @@ async def main(argv: list[str] | None = None) -> int:
             print("judge: skipped (no ANTHROPIC_API_KEY)")
             use_judge = False
 
+    # The negative cases (expired token, wrong secret) make the library log
+    # warnings and audit lines. Those are the expected path, so they stay off
+    # stderr unless --verbose asks for them. The level is always restored:
+    # tests call main() in-process and read mcp_toolkit records afterwards.
+    library_log = logging.getLogger("mcp_toolkit")
+    previous_level = library_log.level
+    if not args.verbose:
+        library_log.setLevel(logging.CRITICAL)
     results = []
-    for task in tasks:
-        result = await run_task(task, use_judge=use_judge)
-        results.append(result)
-        status = "PASS" if result.passed else "FAIL"
-        suffix = f" [{result.elapsed_ms:.1f}ms]"
-        if args.verbose or not result.passed:
-            print(f"  [{status}] {task.id}: {task.description}{suffix}")
-            if not result.passed:
-                print(f"         expected: {task.reference!r}")
-                print(f"         actual:   {result.actual!r}")
-            if result.score:
-                print(f"         judge: {result.score.mean:.1f}/5")
-        else:
-            print(f"  [{status}] {task.id}{suffix}")
+    try:
+        for task in tasks:
+            result = await run_task(task, use_judge=use_judge)
+            results.append(result)
+            status = "PASS" if result.passed else "FAIL"
+            suffix = f" [{result.elapsed_ms:.1f}ms]"
+            if args.verbose or not result.passed:
+                print(f"  [{status}] {task.id}: {task.description}{suffix}")
+                if not result.passed:
+                    print(f"         expected: {task.reference!r}")
+                    print(f"         actual:   {result.actual!r}")
+                if result.score:
+                    print(f"         judge: {result.score.mean:.1f}/5")
+            else:
+                print(f"  [{status}] {task.id}{suffix}")
+    finally:
+        library_log.setLevel(previous_level)
 
     passed = sum(1 for r in results if r.passed)
     total = len(results)
+    total_ms = sum(r.elapsed_ms for r in results)
     print(f"\n{passed}/{total} passed")
+    print(f"Elapsed: {total_ms:.0f}ms")
 
     report = _render_results(results, use_judge=use_judge)
     if args.write_results:

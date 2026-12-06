@@ -7,7 +7,8 @@ import pytest
 
 from mcp_toolkit.framework.auth import JWTAuth, _jwt_error_message
 
-SECRET = "error-message-test-secret-32-bytes-min!!"
+# 64 bytes or more: the HS512 case signs with this secret, and PyJWT warns below that.
+SECRET = "error-message-test-secret-long-enough-for-hs512-64-bytes-minimum!!"
 
 
 def _claims(**extra) -> dict:
