@@ -73,8 +73,8 @@ def _recovery_after_outage(tool: str) -> tuple[str, str]:
     """Total outage, then every provider recovers: what does the next identical call return?
 
     Returns (expected, actual). The tool should answer from the first provider once
-    the providers are back. ``cached_tool`` on ``query_cheap`` caches the error
-    string instead, so this case is pinned as an expected fail.
+    the providers are back. ``cached_tool`` does not cache "Error..." results, so
+    the identical call after recovery is answered instead of replaying the error.
     """
     from mcp_toolkit.servers.multi_llm import server as multi_llm
 
