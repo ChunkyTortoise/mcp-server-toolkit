@@ -232,3 +232,60 @@ class TestRedisCache:
         cache._client = mock_client
         result = await cache.get("jsonkey")
         assert result == {"answer": 42}
+
+
+class TestRedisFallbackPaths:
+    """Transient Redis errors: raised by default, absorbed by the in-memory fallback when enabled."""
+
+    @staticmethod
+    def _failing_client() -> MagicMock:
+        client = MagicMock()
+        for name in ("get", "setex", "delete", "keys"):
+            setattr(client, name, AsyncMock(side_effect=ConnectionError("down")))
+        return client
+
+    async def test_operations_raise_without_fallback(self):
+        cache = RedisCache()
+        cache._client = self._failing_client()
+        with pytest.raises(ConnectionError):
+            await cache.get("k")
+        with pytest.raises(ConnectionError):
+            await cache.set("k", "v")
+        with pytest.raises(ConnectionError):
+            await cache.delete("k")
+        with pytest.raises(ConnectionError):
+            await cache.clear()
+
+    async def test_operations_use_memory_fallback_on_errors(self):
+        cache = RedisCache(fallback_to_memory=True)
+        cache._client = self._failing_client()
+        await cache.set("k", "v")  # redis write fails, lands in the fallback
+        assert await cache._fallback.get("k") == "v"
+        assert await cache.get("k") == "v"
+        await cache.delete("k")
+        assert await cache._fallback.get("k") is None
+        await cache._fallback.set("other", 1)
+        await cache.clear()
+        assert cache._fallback.size == 0
+
+    async def test_unreachable_server_uses_fallback_for_every_operation(self):
+        cache = RedisCache(fallback_to_memory=True)
+        with patch.object(cache, "_get_client", AsyncMock(return_value=None)):
+            await cache.set("a", 1)
+            assert await cache.get("a") == 1
+            await cache.delete("a")
+            assert await cache.get("a") is None
+            await cache.set("b", 2)
+            await cache.clear()
+            assert await cache.get("b") is None
+
+    async def test_connection_errors_raise_or_fall_back(self):
+        failing = MagicMock()
+        failing.ping = AsyncMock(side_effect=ConnectionError("refused"))
+        odd = MagicMock()
+        odd.ping = AsyncMock(side_effect=RuntimeError("auth"))
+        for client, exc in ((failing, ConnectionError), (odd, RuntimeError)):
+            with patch("redis.asyncio.from_url", return_value=client):
+                with pytest.raises(exc):
+                    await RedisCache()._get_client()
+                assert await RedisCache(fallback_to_memory=True)._get_client() is None
