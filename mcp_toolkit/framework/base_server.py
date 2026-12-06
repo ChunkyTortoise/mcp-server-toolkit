@@ -18,6 +18,11 @@ from mcp_toolkit.framework.telemetry import TelemetryProvider, annotate_call
 logger = logging.getLogger(__name__)
 
 
+def _is_error_result(result: Any) -> bool:
+    """True for the "Error..." string convention tools use to report failures."""
+    return isinstance(result, str) and result.startswith("Error")
+
+
 class EnhancedMCP(MCPServer):
     """Enhanced MCPServer with caching, rate limiting, and telemetry.
 
@@ -94,6 +99,7 @@ class EnhancedMCP(MCPServer):
 
         Authenticated HTTP calls refuse: a cache hit would skip handler-level
         authorization and the shared local cache has no tenant boundary.
+        Results that are "Error..." strings are returned but never cached.
 
         Usage:
             @mcp.cached_tool(ttl=600)
@@ -123,7 +129,10 @@ class EnhancedMCP(MCPServer):
                         return cached
                     call["cache_hit"] = False
                     result = await func(*args, **kwargs)
-                    await self._cache.set(cache_key, result, ttl=ttl)
+                    # Tools report failures as "Error..." strings. Caching one would
+                    # replay a transient failure for the whole TTL after recovery.
+                    if not _is_error_result(result):
+                        await self._cache.set(cache_key, result, ttl=ttl)
                     return result
 
             wrapper.__wrapped__ = func

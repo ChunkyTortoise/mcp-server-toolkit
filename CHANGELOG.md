@@ -33,6 +33,10 @@ All notable changes to mcp-server-toolkit are documented here.
 - `tests/gates/test_gate_safety.py` now dispatches every adversarial corpus case through the real auth and scope gate and compares the outcome with `expected_blocked`. The corpus grows from 30 to 45 cases (inj-31 to inj-45, from an outside review): 38 match, 7 are strict xfails (inj-01, inj-02, inj-03, inj-05: no content filter; inj-26: the corpus expects a future-`iat` token to pass, but PyJWT rejects it; inj-41: an empty `scope` falls through to `permissions`; inj-43: a scope value is split on U+00A0). Placeholder token names in the corpus are replaced by real tokens minted in the test. README and claims ledger state the real figures.
 - Test count: from 877 collected at the `v0.4.0` tag to 1185 collected. The Redis integration tests run under `INTEGRATION=1` with `REDIS_URL`, like the Postgres ones.
 
+### Fixed
+
+- `cached_tool` no longer caches a result that starts with `Error`. Before, `query_cheap` stored `Error: No cheap providers available.` for 300 s, so an identical call after providers recovered still returned the error. The routing eval pinned as `cheap-xfail-01` is now the passing case `cheap-recovery-01` (29/29), and `TestQueryCheapErrorsNotCached` covers it.
+
 ### Security
 
 - Outbound calls share one address classifier (`mcp_toolkit.framework.net_safety`) covering IPv4 embedded in IPv6 (mapped, NAT64, 6to4); the A2A webhook is checked and never follows redirects, and DNS lookups run off the event loop. The scraper drops client auth, not just headers, when a redirect leaves the original origin, and scrape tools return a generic `ToolError` on refusal.

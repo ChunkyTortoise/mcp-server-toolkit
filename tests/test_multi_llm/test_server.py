@@ -210,6 +210,19 @@ class TestQueryCheap:
         assert result1 == result2
 
 
+class TestQueryCheapErrorsNotCached:
+    async def test_error_is_not_cached_after_providers_recover(self, empty_client):
+        prompt = "Error must not stick omega"
+        first = await empty_client.call_tool("query_cheap", {"prompt": prompt})
+        assert first.startswith("Error")
+
+        # Providers come back inside the 300 s TTL: the same prompt must now succeed.
+        configure(providers={ProviderName.GEMINI: MockProvider(ProviderName.GEMINI, "g")})
+        second = await empty_client.call_tool("query_cheap", {"prompt": prompt})
+        assert not second.startswith("Error")
+        assert "gemini-2.0-flash-lite" in second
+
+
 class TestQueryBest:
     async def test_routes_to_openai_gpt55_first(self, client):
         result = await client.call_tool(

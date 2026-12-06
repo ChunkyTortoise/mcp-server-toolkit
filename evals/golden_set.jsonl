@@ -26,4 +26,4 @@
 {"id": "rl-02", "description": "call at max_calls limit returns False", "tool": "rate_limiter", "operation": "at_limit", "scenario": "rate_limiter"}
 {"id": "rl-03", "description": "reset() clears bucket so next call returns True", "tool": "rate_limiter", "operation": "reset", "scenario": "rate_limiter"}
 {"id": "rl-04", "description": "get_remaining() decrements with each allowed call", "tool": "rate_limiter", "operation": "get_remaining", "scenario": "rate_limiter"}
-{"id": "cheap-xfail-01", "description": "query_cheap answers from a recovered provider after a total outage", "scenario": "recovery_after_outage", "tool": "query_cheap", "expected_fail": true, "reason": "cached_tool stores the error string 'Error: No cheap providers available.' for 300 s, so an identical call after recovery still returns the error"}
+{"id": "cheap-recovery-01", "description": "query_cheap answers from a recovered provider after a total outage", "scenario": "recovery_after_outage", "tool": "query_cheap"}
