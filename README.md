@@ -28,7 +28,7 @@ uv run pytest -q
 uv run python examples/verified_cache.py
 ```
 
-The test run should end with `1227 passed, 34 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip 25.1 or newer instead of uv: `pip install -e ".[all]" --group dev`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
+The test run should end with `1238 passed, 34 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip 25.1 or newer instead of uv: `pip install -e ".[all]" --group dev`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
 
 Inspect the example server in the MCP Inspector (needs Node.js):
 
@@ -216,8 +216,8 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1227 passed**, **34 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1267** collected | [`tests/`](tests/) | 2026-12-05 | none | n/a | `uv run pytest -q` |
-| Line coverage of `mcp_toolkit` | **88%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
+| Test suite | **1238 passed**, **34 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1278** collected | [`tests/`](tests/) | 2026-12-05 | none | n/a | `uv run pytest -q` |
+| Line coverage of `mcp_toolkit` | **89%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](tests/) | 2026-12-03 | none | CI floor in [`ci.yml`](.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Multi-LLM routing checks | **29/29** | 29 | [`evals/`](evals/) | 2026-12-05 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](evals/quality/) | 2026-12-04 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
 | In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |

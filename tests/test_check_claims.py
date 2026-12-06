@@ -111,3 +111,22 @@ def test_leading_int_ignores_decimals_and_commas() -> None:
     assert cc.leading_int("1,154 passed") == 1154
     assert cc.leading_int("88.46%") is None
     assert cc.leading_int("n/a") is None
+
+
+def test_comma_separated_number_does_not_match_a_different_number() -> None:
+    assert not cc.contains_value("5,8", "58 passed")
+    assert not cc.contains_value("58", "5,8 passed")
+    assert cc.contains_value("5,8", "scores 5,8 here")
+
+
+def test_thousands_separators_still_match() -> None:
+    assert cc.contains_value("1,154", "1154 passed")
+    assert cc.contains_value("1154", "1,154 passed")
+    assert not cc.contains_value("1,154", "11,154 passed")
+
+
+def test_url_only_contains_claim_is_reported_not_a_keyerror() -> None:
+    claim = _claim(artifact_check="contains", url="https://example.com/x")
+    problems, valid = cc.validate_claims({"claims": [claim]})
+    assert any("needs an `artifact` file" in p.message for p in problems)
+    assert cc.check_artifacts(valid) == []

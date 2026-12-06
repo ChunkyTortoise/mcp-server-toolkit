@@ -145,3 +145,16 @@ class TestToolSurface:
             "list_providers",
         }
         assert all(t.get("description", "").strip() for t in tools)
+
+
+class TestHarnessRestoresConfig:
+    async def test_call_route_restores_previously_configured_providers(self, providers):
+        from mcp_toolkit.servers.multi_llm import server as multi_llm
+
+        sentinel = stub_providers()
+        multi_llm.configure(providers=sentinel)  # type: ignore[arg-type]
+        try:
+            await call_route("query_best", providers)
+            assert multi_llm._providers is sentinel
+        finally:
+            multi_llm.configure(providers={})

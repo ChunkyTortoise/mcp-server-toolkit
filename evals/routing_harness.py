@@ -80,6 +80,7 @@ def trip(provider: StubProvider) -> None:
 
 async def call_route(tool: str, providers: dict[ProviderName, StubProvider], prompt: str = "hi") -> str:
     """Call ``tool`` ("query_cheap" or "query_best") on the real server; return its text."""
+    previous = multi_llm._providers  # restored below so the harness never wipes real config
     multi_llm.configure(providers=dict(providers))  # type: ignore[arg-type]
     await multi_llm.mcp.cache.clear()
     # The tools are rate limited per caller and these calls carry none, so every call
@@ -88,7 +89,7 @@ async def call_route(tool: str, providers: dict[ProviderName, StubProvider], pro
     try:
         return str(await MCPTestClient(multi_llm.mcp).call_tool(tool, {"prompt": prompt}))
     finally:
-        multi_llm.configure(providers={})
+        multi_llm.configure(providers=previous)
         await multi_llm.mcp.rate_limiter.reset_all()
 
 

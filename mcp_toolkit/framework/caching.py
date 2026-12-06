@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import logging
 import time
@@ -48,6 +49,10 @@ class InMemoryCache(CacheBackend):
             raise ValueError("max_entries must be at least 1")
         self._max_entries = max_entries
         self._store: OrderedDict[str, tuple[Any, float]] = OrderedDict()
+        # Min-heap of (expires_at, key), lazily cleaned: entries whose key was
+        # overwritten, deleted or evicted are skipped when popped. This makes
+        # dropping expired entries cost O(k log n) for k expired, not O(n) per set.
+        self._expiry: list[tuple[float, str]] = []
 
     async def get(self, key: str) -> Any | None:
         entry = self._store.get(key)
@@ -61,8 +66,12 @@ class InMemoryCache(CacheBackend):
         return value
 
     async def set(self, key: str, value: Any, ttl: int = 300) -> None:
-        self._store[key] = (value, time.monotonic() + ttl)
+        expires_at = time.monotonic() + ttl
+        self._store[key] = (value, expires_at)
         self._store.move_to_end(key)
+        heapq.heappush(self._expiry, (expires_at, key))
+        if len(self._expiry) > 2 * self._max_entries + 16:
+            self._rebuild_expiry()
         if len(self._store) > self._max_entries:
             self._purge_expired()
         while len(self._store) > self._max_entries:
@@ -70,14 +79,22 @@ class InMemoryCache(CacheBackend):
 
     def _purge_expired(self) -> None:
         now = time.monotonic()
-        for key in [k for k, (_v, expires_at) in self._store.items() if now > expires_at]:
-            del self._store[key]
+        while self._expiry and now > self._expiry[0][0]:
+            expires_at, key = heapq.heappop(self._expiry)
+            entry = self._store.get(key)
+            if entry is not None and entry[1] == expires_at:
+                del self._store[key]
+
+    def _rebuild_expiry(self) -> None:
+        self._expiry = [(expires_at, key) for key, (_v, expires_at) in self._store.items()]
+        heapq.heapify(self._expiry)
 
     async def delete(self, key: str) -> None:
         self._store.pop(key, None)
 
     async def clear(self) -> None:
         self._store.clear()
+        self._expiry.clear()
 
     @property
     def size(self) -> int:

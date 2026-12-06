@@ -98,15 +98,26 @@ class Problem:
     message: str
 
 
+_THOUSANDS_RE = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])")
+
+
+def _strip_thousands(text: str) -> str:
+    """Drop commas that are thousands separators ("1,234" -> "1234"), nothing else.
+
+    Any other comma stays, so "5,8" cannot collapse into 58.
+    """
+    return _THOUSANDS_RE.sub(lambda found: found.group().replace(",", ""), text)
+
+
 def contains_value(needle: object, haystack: str) -> bool:
     """True when ``needle`` appears in ``haystack`` as a whole number.
 
-    Case, commas and whitespace inside the needle are ignored ("0.007 ms"
+    Case, whitespace and thousands separators are ignored ("0.007 ms"
     matches "0.007ms"), but a needle that starts or ends with a digit must not
     touch another digit: "8" does not match "18", and "0.42" does not match
     "0.425". A plain substring test let a count of 18 pass a claim of 8.
     """
-    flat = re.sub(r"\s+", "", str(needle)).lower().replace(",", "")
+    flat = _strip_thousands(re.sub(r"\s+", "", str(needle)).lower())
     if not flat:
         return False
     pattern = r"\s*".join(re.escape(char) for char in flat)
@@ -114,7 +125,7 @@ def contains_value(needle: object, haystack: str) -> bool:
         pattern = r"(?<![\d.])" + pattern
     if flat[-1].isdigit():
         pattern += r"(?!\d|\.\d)"
-    return re.search(pattern, str(haystack).lower().replace(",", "")) is not None
+    return re.search(pattern, _strip_thousands(str(haystack).lower())) is not None
 
 
 def load_ledger(path: Path) -> dict:
@@ -204,6 +215,8 @@ def check_artifacts(claims: list[dict]) -> list[Problem]:
     for claim in claims:
         if claim.get("artifact_check", "exists") != "contains":
             continue
+        if not claim.get("artifact"):
+            continue  # url-only claim: validate_claims already reported it
         path = ROOT / str(claim["artifact"])
         if not path.is_file():
             problems.append(

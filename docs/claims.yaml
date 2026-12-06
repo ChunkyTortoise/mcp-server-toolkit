@@ -54,15 +54,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1227 passed"
-    match: ["1227 passed"]
+    value: "1238 passed"
+    match: ["1238 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1227 passed"
+    expect: "1238 passed"
     date: "2026-12-05"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-05 at origin/main fd06780 plus the query_cheap error-cache fix (6 xfailed, 1267 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-05 at origin/main fd06780 plus the query_cheap error-cache fix and the review-followup tests (6 xfailed, 1278 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -88,27 +88,27 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1267"
-    match: ["1267"]
+    value: "1278"
+    match: ["1278"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1267 tests collected"
+    expect: "1278 tests collected"
     date: "2026-12-05"
     status: verified
     scope: Published in the README Results table, dated 2026-12-03. Includes the 32 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
-    value: "88%"
-    match: ["88%"]
+    value: "89%"
+    match: ["89%"]
     artifact: .github/workflows/ci.yml
     command: "python -m pytest tests/ -q --cov=mcp_toolkit --cov-fail-under=80"
-    expect: "Total coverage: 88."
+    expect: "Total coverage: 89."
     date: "2026-12-04"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-04 printed a total in the 88.x band. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 88.x band, not the decimals. The floor is separate.
+      Local run on Python 3.13 on 2026-12-05 printed a total in the 89.x band. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 89.x band, not the decimals. The floor is separate.
   - id: coverage-ci-floor
     statement: Coverage floor that fails the CI test step.
     value: "80%"
