@@ -1,7 +1,7 @@
 # MCP Server Toolkit: auth, caching and telemetry for Python MCP tools
 
 [![CI](https://github.com/ChunkyTortoise/mcp-server-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/ChunkyTortoise/mcp-server-toolkit/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
+[![Python 3.11.5+](https://img.shields.io/badge/python-3.11.5+-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 A Python library of decorators that add token auth with scopes, a read-only SQL allowlist, caching, per-caller rate limits and OpenTelemetry spans to tools on an MCP server built with the official MCP SDK.
@@ -19,7 +19,7 @@ Measured numbers and their reproduce commands are in [Results](#results), below 
 
 ## Quickstart
 
-Needs [uv](https://docs.astral.sh/uv/) and Python 3.10+. No API key, no network after install.
+Needs [uv](https://docs.astral.sh/uv/) and Python 3.11.5+. No API key, no network after install.
 
 ```bash
 git clone https://github.com/ChunkyTortoise/mcp-server-toolkit.git && cd mcp-server-toolkit
