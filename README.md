@@ -30,6 +30,14 @@ uv run python examples/verified_cache.py
 
 The test run should end with `1238 passed, 34 skipped, 6 xfailed`. The cache demo dispatches one tool twice through the MCP SDK in-process and prints two `Hello, World!` results, `tool_executions: 1`, then `cache_hit: false` and `cache_hit: true` from the recorded telemetry ([captured run](docs/assets/cache-run.json), [provenance](docs/VERIFIED_DEMO.md)). With pip 25.1 or newer instead of uv: `pip install -e ".[all]" --group dev`. The PyPI package is an older 0.1.0 preview that does not include this code, so install from source.
 
+See the read-only SQL check allow a `SELECT` and refuse a `DELETE` hidden in a CTE (in-memory data, no database):
+
+```bash
+uv run python examples/database_query_usage.py
+```
+
+The last line should read `is_error=True: Error executing tool run_sql: Query refused: only one read-only statement is allowed`. Source: [`examples/database_query_usage.py`](examples/database_query_usage.py).
+
 Inspect the example server in the MCP Inspector (needs Node.js):
 
 ```bash
