@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.11.5+
 - Redis (optional, for real Redis integration)
 
 ## Setup

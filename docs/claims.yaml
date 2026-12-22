@@ -446,14 +446,14 @@ claims:
   - id: ci-matrix-python
     statement: Highest Python version in the CI test matrix.
     value: "3.14"
-    match: ["3.14", "3.10-3.14"]
+    match: ["3.14", "3.11-3.14"]
     artifact: .github/workflows/ci.yml
     artifact_check: contains
     command: "grep -n 'python-version' .github/workflows/ci.yml"
     expect: "3.14"
     date: "2026-10-24"
     status: ci_gate
-    scope: Five entries, 3.10 through 3.14, plus a separate Postgres job.
+    scope: Four entries, 3.11 through 3.14, plus a separate Postgres job.
   - id: cost-eval-gpt55-input
     statement: Input price per million tokens for gpt-5.5 in the dated price table.
     value: "$2.00"
