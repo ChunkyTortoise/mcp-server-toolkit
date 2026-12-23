@@ -224,6 +224,15 @@ async def test_fetch_bounded_counts_bytes_values_and_skips_null():
     assert len(rows) == 2 and truncated is True
 
 
+@pytest.mark.asyncio
+async def test_fetch_bounded_counts_encoded_bytes_not_characters():
+    """Each row is 400 characters and 1200 bytes, so the first one passes the budget."""
+    conn = _FakeConn([{"cell": "\u20ac" * 400} for _ in range(50)])
+    client = PostgresClient(pool=_FakePool(conn), max_result_bytes=1000)
+    rows, truncated = await client.fetch_bounded("SELECT cell FROM big", max_rows=100)
+    assert (len(rows), conn.cursor_obj.read, truncated) == (1, 1, True)
+
+
 @pytest.mark.parametrize("name", ["statement_timeout_ms", "max_result_bytes"])
 @pytest.mark.parametrize("value", [0, -1, True, 1.5])
 def test_client_limits_must_be_positive_integers(name, value):

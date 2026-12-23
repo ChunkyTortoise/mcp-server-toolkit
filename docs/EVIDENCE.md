@@ -69,7 +69,7 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the token and scope gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-12-23 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1422 passed**, **37 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1465** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
+| Test suite | **1425 passed**, **37 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1468** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
 | Line coverage of `mcp_toolkit` | **92%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](../tests/) | 2026-12-23 | none | CI floor in [`ci.yml`](../.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Behavior checks with stub providers: multi-LLM routing, cache, A2A, rate limits | **29/29** | 29 | [`evals/`](../evals/) | 2026-12-23 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](../evals/quality/) | 2026-12-06 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |

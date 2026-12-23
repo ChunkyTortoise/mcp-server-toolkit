@@ -40,7 +40,7 @@ isError: Error executing tool run_sql: Query refused: only one read-only stateme
 | 3 |
 ```
 
-Starting from an empty folder and an empty uv cache, that took [32 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1422 passed, 37 skipped, 6 xfailed`.
+Starting from an empty folder and an empty uv cache, that took [32 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1425 passed, 37 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -64,7 +64,7 @@ The first three work on any tool. The SQL check belongs to the included database
 
 ## Guard a tool
 
-One decorator checks identity, then scope, then the caller's rate limit. If any check fails, your function does not run.
+One decorator checks identity, then scope, then the caller's rate limit. If any check fails, your function does not run. The order is fixed on purpose: if the limit came first, a stranger with no token could use up a real caller's calls ([ADR-0009](docs/adr/ADR-0009-guarded-tool.md)).
 
 ```python
 import asyncio, jwt
@@ -100,7 +100,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1422 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
+| Test suite | **1425 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
 | Token and scope cases where the answer matches the label | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
 | Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
 | Behavior checks | **29/29** | 2026-12-23 |

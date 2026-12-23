@@ -48,10 +48,10 @@ Authorization bearer is identity. `X-Forwarded-User` and
 | `MCP_DB_MAX_CALLS_PER_MINUTE` | 60 | `run_sql` calls per verified caller, counted in each process |
 | `MCP_DB_STATEMENT_TIMEOUT_MS` | 5000 | time Postgres spends on one statement |
 | `MCP_DB_MAX_ROWS` | 100 | rows returned |
-| `MCP_DB_MAX_RESULT_BYTES` | 1000000 | bytes read from the database |
-| `MCP_DB_MAX_OUTPUT_CHARS` | 20000 | characters returned |
+| `MCP_DB_MAX_RESULT_BYTES` | 1000000 | bytes read before the server stops; the row that crosses the limit is kept |
+| `MCP_DB_MAX_OUTPUT_CHARS` | 20000 | characters in the reply, notices included |
 
-The call limit applies to HTTP only. The others also apply to stdio.
+If you build the server with an `llm`, `query_database` and `explain_query` get the same call limit, each counted on its own. The call limit applies to HTTP only. The others also apply to stdio.
 
 ## Credentials
 

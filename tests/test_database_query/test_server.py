@@ -572,6 +572,42 @@ class TestRunSqlRateLimit:
                 assert await refusals("b@example.test", 1) == [False]
         assert db.queries == 3, "the refused call reached the database"
 
+    @pytest.mark.parametrize("tool", ["query_database", "explain_query"])
+    async def test_http_limit_covers_the_tools_that_call_a_model(self, tool):
+        """Each of these calls costs a model request, so a refusal must come before it."""
+        from mcp.server.auth.middleware.auth_context import auth_context_var
+        from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+        from mcp.server.auth.provider import AccessToken
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from mcp_toolkit.framework.http_auth import resolve_http_server_settings
+
+        http = resolve_http_server_settings(
+            {"MCP_ISSUER": "https://idp.example", "MCP_RESOURCE_URL": "http://127.0.0.1:8000/mcp"}
+        )
+        settings = DatabaseServerSettings(http=http, jwt_secret="s" * 32, max_calls_per_minute=2)
+        llm = MockLLMProvider()
+        client = MCPTestClient(create_server(settings, _OneRow(), llm=llm))
+
+        async def calls(subject: str, count: int) -> list[str]:
+            access = AccessToken(token="t", client_id=subject, subject=subject, scopes=["db:read"])
+            reset = auth_context_var.set(AuthenticatedUser(access))
+            outcomes = []
+            try:
+                for _ in range(count):
+                    try:
+                        await client.call_tool(tool, {"question": "how many?"})
+                        outcomes.append("ok")
+                    except ToolError as exc:
+                        outcomes.append("limited" if "Rate limited" in str(exc) else str(exc))
+            finally:
+                auth_context_var.reset(reset)
+            return outcomes
+
+        assert await calls("a", 3) == ["ok", "ok", "limited"]
+        assert await calls("b", 1) == ["ok"]
+        assert llm.call_count == 3, "the refused call reached the model"
+
     async def test_stdio_is_unlimited(self):
         db = _OneRow()
         server = db_server.create_server(db_server.DatabaseServerSettings(max_calls_per_minute=1), db)

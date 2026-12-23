@@ -47,10 +47,12 @@ _validate_read_only = validate_read_only
 
 
 def _row_size(row: Any) -> int:
-    """Approximate bytes of one row: text and binary lengths, others as their str()."""
+    """Approximate bytes of one row: text as UTF-8, binary as is, others as their str()."""
     total = 0
     for value in row.values():
-        if isinstance(value, (str, bytes, bytearray, memoryview)):
+        if isinstance(value, str):
+            total += len(value) if value.isascii() else len(value.encode("utf-8", "replace"))
+        elif isinstance(value, (bytes, bytearray, memoryview)):
             total += len(value)
         elif value is not None:
             total += len(str(value))
