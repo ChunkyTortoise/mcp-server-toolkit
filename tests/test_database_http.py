@@ -327,3 +327,20 @@ async def test_unicode_escaped_function_cannot_end_another_session(jwks):
         assert await victim.fetchval("SELECT 1") == 1
     finally:
         await victim.close()
+
+
+async def test_dot_notation_call_cannot_end_another_session(jwks):
+    """Postgres runs (pid).pg_terminate_backend as pg_terminate_backend(pid)."""
+    import asyncpg
+
+    victim = await asyncpg.connect(DATABASE_URL)
+    try:
+        pid = await victim.fetchval("SELECT pg_backend_pid()")
+        async with session(jwks) as (_, s, _bearer):
+            is_error, text = await s.call("run_sql", sql=f"SELECT ({pid}).pg_terminate_backend")
+        assert is_error and "refused" in text
+        assert await victim.fetchval("SELECT 1") == 1
+        # Without the check, Postgres really does run it. (0 is no backend, so this is safe.)
+        assert await victim.fetchval("SELECT (0::float8).pg_sleep") is None
+    finally:
+        await victim.close()

@@ -54,26 +54,26 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1269 passed"
-    match: ["1269 passed"]
+    value: "1419 passed"
+    match: ["1419 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1269 passed"
+    expect: "1419 passed"
     date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1311 collected). The 36 skipped tests are integration cases: 31 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 14 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1462 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
-    value: "36 skipped"
-    match: ["36 skipped"]
+    value: "37 skipped"
+    match: ["37 skipped"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "36 skipped"
+    expect: "37 skipped"
     date: "2026-12-23"
     status: verified
-    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (17 client tests plus 14 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
+    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (17 client tests plus 15 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-suite-xfailed
     headline: true
     statement: Tests that fail as expected (strict xfail) in the same run.
@@ -88,15 +88,15 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1311"
-    match: ["1311"]
+    value: "1462"
+    match: ["1462"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1311 tests collected"
+    expect: "1462 tests collected"
     date: "2026-12-23"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-23. Includes the 36 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-23. Includes the 37 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
@@ -327,6 +327,37 @@ claims:
     status: verified
     scope: >-
       test_corpus.py checks structure; tests/gates/test_gate_safety.py dispatches every case through the real gate. Not every case is blocked at the toolkit layer.
+  - id: sql-corpus-cases
+    statement: Size of the written SQL corpus, refused and allowed cases together.
+    value: "137"
+    match: ["137"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "grep -c . tests/adversarial/sql_corpus.jsonl"
+    expect: "137"
+    date: "2026-12-23"
+    status: verified
+    scope: Statements written by hand, one line each. It is not a sample of real traffic.
+  - id: sql-corpus-refused
+    statement: SQL statements in the written corpus that the read-only check refuses.
+    value: "118 of 118 refused"
+    match: ["118 of 118 refused"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_refused"
+    expect: "118 passed"
+    date: "2026-12-23"
+    status: verified
+    scope: >-
+      The validator alone, no database. Every refused case is refused; there are no expected failures. It covers the techniques listed in the file, not every possible statement, so the read-only role is still required.
+  - id: sql-corpus-allowed
+    statement: Look-alike reads in the same corpus that the check allows.
+    value: "19 of 19 allowed"
+    match: ["19 of 19 allowed"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_allowed"
+    expect: "19 passed"
+    date: "2026-12-23"
+    status: verified
+    scope: Shows the check does not refuse everything.
   - id: corpus-gate-outcomes
     headline: true
     statement: Corpus cases whose outcome through the real gate matches expected_blocked, and known gaps.
