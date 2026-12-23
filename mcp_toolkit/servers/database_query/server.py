@@ -83,10 +83,10 @@ class DatabaseServerSettings:
     max_rows: int = 100
     max_output_chars: int = 20_000
     max_cell_chars: int = 1_000
-    max_calls_per_minute: int = 60
     http: HttpServerSettings | None = None
     jwks_uri: str | None = None
     jwt_secret: str | None = None
+    max_calls_per_minute: int = 60
 
     def __post_init__(self) -> None:
         for name in ("max_rows", "max_output_chars", "max_cell_chars", "max_calls_per_minute"):

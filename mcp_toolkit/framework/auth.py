@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from mcp_toolkit.framework._invoke import run_tool
 from mcp_toolkit.framework.errors import Forbidden, Unauthorized
 from mcp_toolkit.framework.telemetry import annotate_call
 
@@ -318,7 +319,7 @@ def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
                     required_scope=scope,
                 )
                 raise Forbidden(f"Forbidden: scope {scope} required")
-            return await func(*args, **kwargs)
+            return await run_tool(func, args, kwargs)
 
         return wrapper
 

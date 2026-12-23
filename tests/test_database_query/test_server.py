@@ -591,3 +591,10 @@ class TestRunSqlRateLimit:
             db_server.main()
         assert exit_info.value.code == 2
         assert "MCP_DB_MAX_CALLS_PER_MINUTE" in capsys.readouterr().err
+
+
+def test_new_settings_come_last_so_positional_callers_keep_working():
+    import dataclasses
+
+    names = [field.name for field in dataclasses.fields(DatabaseServerSettings)]
+    assert names[3:6] == ["http", "jwks_uri", "jwt_secret"]
