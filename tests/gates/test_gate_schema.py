@@ -16,10 +16,10 @@ _SERVERS = [
     "mcp_toolkit.servers.web_scraping.server",
     "mcp_toolkit.servers.file_processing.server",
     "mcp_toolkit.servers.analytics.server",
-    "mcp_toolkit.servers.email.server",
-    "mcp_toolkit.servers.calendar.server",
-    "mcp_toolkit.servers.crm_ghl.server",
-    "mcp_toolkit.servers.gemini_embedding.server",
+    "examples.servers.email.server",
+    "examples.servers.calendar.server",
+    "examples.servers.crm_ghl.server",
+    "examples.servers.gemini_embedding.server",
     "mcp_toolkit.servers.multi_llm.server",
     # database_query requires sqlglot — imported separately with skip guard
 ]

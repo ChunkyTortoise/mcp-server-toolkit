@@ -12,8 +12,6 @@ pip install -e ".[files]"          # + file processing (pypdf, openpyxl)
 pip install -e ".[redis]"          # + Redis-backed caching
 pip install -e ".[auth]"           # + JWT/OAuth 2.1 (PyJWT[cryptography])
 pip install -e ".[telemetry]"      # + OpenTelemetry + OTLP exporter
-pip install -e ".[gmail]"          # + Gmail client
-pip install -e ".[gcal]"           # + Google Calendar client
 pip install -e ".[all]"            # database, web, files, redis, auth, telemetry
 pip install -e ".[all]" --group dev  # contributors: [all] + test, lint and type tools (needs pip 25.1+)
 ```
@@ -65,7 +63,7 @@ Configured synthesis and retrieval require separate dependencies and services. R
 
 ## Pre-built servers
 
-Nine servers, import and run, no boilerplate.
+These are in the installed package.
 
 | Server | Description | Install extra |
 |--------|-------------|---------------|
@@ -73,11 +71,22 @@ Nine servers, import and run, no boilerplate.
 | `web_scraping` | Agent-driven web scraping with structured data extraction | `[web]` |
 | `file_processing` | PDF/CSV/Excel/TXT parsing with RAG-optimized chunking | `[files]` |
 | `analytics` | Metrics recording, aggregation, anomaly detection (z-score), chart generation | core |
-| `email` | Email composition with template engine | core |
-| `calendar` | Availability checking and scheduling | core |
-| `crm_ghl` | GoHighLevel CRM: contact CRUD, pipeline summaries, opportunity tracking with field mapping | core |
-| `gemini_embedding` | Gemini Embedding 2: text embedding, semantic search, vector indexing, cosine similarity | core |
 | `multi_llm` | Multi-provider LLM router: Gemini/OpenAI/xAI with cost routing, circuit breakers, parallel second opinions | core |
+
+### Example servers on mock data
+
+These four are not in the installed package. Each starts on a mock client. From the repository root, `MCP_TOOLKIT_DEMO=1 uv run python -m examples.servers.email.server` runs one over stdio.
+
+| Server | Description | Real client |
+|--------|-------------|-------------|
+| `email` | Email composition with template engine | SMTP, or Gmail with the packages below |
+| `calendar` | Availability checking and scheduling | Google Calendar with the packages below |
+| `crm_ghl` | GoHighLevel CRM: contacts, pipeline summaries, opportunities with field mapping | none; implement the `GHLClient` protocol |
+| `gemini_embedding` | Text embedding, semantic search, vector indexing, cosine similarity | set `GEMINI_API_KEY` |
+
+```bash
+uv pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib   # Gmail and Google Calendar
+```
 
 <details>
 <summary><strong>database_query</strong>: Natural language to SQL with sqlglot validation and schema introspection</summary>
@@ -138,7 +147,7 @@ from mcp_toolkit.servers.web_scraping.server import mcp
 Contact management, pipeline tracking, and opportunity creation for GoHighLevel CRM. Includes a `GHLFieldMapper` for resolving natural language field names to GHL custom field IDs. Falls back to a `MockGHLClient` when no real client is configured, so agents can demo the tools without API credentials.
 
 ```python
-from mcp_toolkit.servers.crm_ghl.server import mcp, configure
+from examples.servers.crm_ghl.server import mcp, configure
 
 # Use the mock client for demos (default), or provide your own GHL API client
 # configure(client=my_ghl_client)
@@ -158,7 +167,7 @@ from mcp_toolkit.servers.crm_ghl.server import mcp, configure
 Semantic search and vector indexing powered by Gemini Embedding 2. Embeds text, indexes documents into an in-memory vector store, and performs cosine-similarity search. Uses a deterministic `MockEmbeddingClient` by default so agents can test without a Gemini API key.
 
 ```python
-from mcp_toolkit.servers.gemini_embedding.server import mcp, configure
+from examples.servers.gemini_embedding.server import mcp, configure
 
 # Set GEMINI_API_KEY env var for real embeddings, or use the mock client (default)
 # Tools available:
@@ -206,7 +215,7 @@ Set `GEMINI_API_KEY`, `OPENAI_API_KEY`, and/or `XAI_API_KEY` to enable each prov
 <summary><strong>email</strong>: Email composition with template engine</summary>
 
 ```python
-from mcp_toolkit.servers.email.server import mcp
+from examples.servers.email.server import mcp
 
 # Tools available to agents for email composition and templating
 ```
@@ -217,7 +226,7 @@ from mcp_toolkit.servers.email.server import mcp
 <summary><strong>calendar</strong>: Availability checking and scheduling</summary>
 
 ```python
-from mcp_toolkit.servers.calendar.server import mcp
+from examples.servers.calendar.server import mcp
 
 # Tools available to agents for availability checking and scheduling
 ```

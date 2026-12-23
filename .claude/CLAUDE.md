@@ -11,8 +11,8 @@
 Python | MCP protocol (mcp 2.x, >=2.3,<3) | pydantic | httpx | hatchling (build) | PyPI
 
 ## Architecture
-9 pre-built MCP servers: db, web, file, analytics, email, calendar, crm-ghl, gemini-embedding, multi-llm. Build with `hatch build`; publish runs from a version tag via `.github/workflows/publish.yml` (PyPI Trusted Publishing, OIDC). `examples/` dir shows usage per server.
-- `mcp_toolkit/`: main package with 9 server modules
+5 pre-built MCP servers in the package: db, web, file, analytics, multi-llm. 4 example servers on mock data in `examples/servers/`: email, calendar, crm-ghl, gemini-embedding. Build with `hatch build`; publish runs from a version tag via `.github/workflows/publish.yml` (PyPI Trusted Publishing, OIDC). `examples/` dir shows usage per server.
+- `mcp_toolkit/`: main package with 5 server modules
 - `mcp_toolkit/framework/a2a_adapter.py`: A2A protocol bridge
 - `examples/`: usage examples per server
 - `tests/`: test suite (run `pytest --collect-only -q` for the current count)

@@ -333,7 +333,7 @@ async def test_forwarded_headers_without_bearer_get_401():
 def test_gmail_client_docstring_does_not_cite_missing_oauth_example():
     from pathlib import Path
 
-    source = Path("mcp_toolkit/servers/email/gmail_client.py").read_text()
+    source = Path("examples/servers/email/gmail_client.py").read_text()
     assert "oauth_resource_server" not in source
 
 

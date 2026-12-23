@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It returns rows for a `SELECT`, then refuses the query in the picture. The full suite, `uv run pytest -q`, should end with `1320 passed, 37 skipped, 6 xfailed`.
+It returns rows for a `SELECT`, then refuses the query in the picture. The full suite, `uv run pytest -q`, should end with `1321 passed, 37 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -81,9 +81,9 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1320 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
+| Test suite | **1321 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
 | Attack and control cases that end as expected | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
-| Line coverage | **90%**, CI floor **80%** | 2026-12-23 |
+| Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2026-12-04 |
 
@@ -108,6 +108,6 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 
 ## Also included
 
-Caching for local tools, OpenTelemetry traces, cost tracking, and servers for web pages, files, email and more. Some use mock data by default. See [examples](examples/README.md) and [contributing](CONTRIBUTING.md).
+Caching for local tools, OpenTelemetry traces and cost tracking. Servers for web pages, files, analytics and model routing. [Examples](examples/README.md), four of them servers on mock data. [Contributing](CONTRIBUTING.md).
 
 Built by [Cayman Roden](https://github.com/ChunkyTortoise). MIT license.

@@ -2,10 +2,10 @@
 
 import pytest
 
+from examples.servers.email.server import MockEmailClient, configure
+from examples.servers.email.server import mcp as email_mcp
+from examples.servers.email.template_engine import EmailTemplate, TemplateEngine
 from mcp_toolkit.framework.testing import MCPTestClient
-from mcp_toolkit.servers.email.server import MockEmailClient, configure
-from mcp_toolkit.servers.email.server import mcp as email_mcp
-from mcp_toolkit.servers.email.template_engine import EmailTemplate, TemplateEngine
 
 
 @pytest.fixture

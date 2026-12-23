@@ -11,8 +11,8 @@ OAuth scopes required:
 
 Usage:
     from google.oauth2.credentials import Credentials
-    from mcp_toolkit.servers.calendar.google_calendar import GoogleCalendarProvider
-    from mcp_toolkit.servers.calendar import server as cal_server
+    from examples.servers.calendar.google_calendar import GoogleCalendarProvider
+    from examples.servers.calendar import server as cal_server
 
     creds = Credentials.from_authorized_user_file("token.json")
     provider = GoogleCalendarProvider(credentials=creds, calendar_id="primary")
@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from mcp_toolkit.servers.calendar.server import CalendarEvent
+from .server import CalendarEvent
 
 
 @dataclass

@@ -6,8 +6,9 @@ tracking using the MockGHLClient (no API credentials needed).
 
 import asyncio
 
+from servers.crm_ghl.server import mcp
+
 from mcp_toolkit.framework.testing import MCPTestClient
-from mcp_toolkit.servers.crm_ghl.server import mcp
 
 
 async def main() -> None:

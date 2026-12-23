@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from mcp_toolkit.servers.gemini_embedding.embedding_client import GeminiEmbeddingClient
+from examples.servers.gemini_embedding.embedding_client import GeminiEmbeddingClient
 
 
 def _client_factory(transport: httpx.MockTransport):
@@ -33,7 +33,7 @@ async def test_embed_sends_key_header():
     secret = "embed-secret"
     seen, transport = _capture({"embedding": {"values": [0.1, 0.2]}})
     with patch(
-        "mcp_toolkit.servers.gemini_embedding.embedding_client.httpx.AsyncClient",
+        "examples.servers.gemini_embedding.embedding_client.httpx.AsyncClient",
         side_effect=_client_factory(transport),
     ):
         client = GeminiEmbeddingClient(api_key=secret)
@@ -49,7 +49,7 @@ async def test_embed_batch_sends_key_header():
     secret = "batch-secret"
     seen, transport = _capture({"embeddings": [{"values": [0.3]}, {"values": [0.4]}]})
     with patch(
-        "mcp_toolkit.servers.gemini_embedding.embedding_client.httpx.AsyncClient",
+        "examples.servers.gemini_embedding.embedding_client.httpx.AsyncClient",
         side_effect=_client_factory(transport),
     ):
         client = GeminiEmbeddingClient(api_key=secret)

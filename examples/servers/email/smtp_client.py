@@ -4,8 +4,8 @@ Requires no extra dependencies beyond the Python standard library.
 
 Usage:
     import os
-    from mcp_toolkit.servers.email.smtp_client import SMTPEmailClient
-    from mcp_toolkit.servers.email import server as email_server
+    from examples.servers.email.smtp_client import SMTPEmailClient
+    from examples.servers.email import server as email_server
 
     client = SMTPEmailClient(
         host="smtp.gmail.com",

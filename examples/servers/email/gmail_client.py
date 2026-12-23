@@ -11,8 +11,8 @@ OAuth scopes required:
 
 Usage:
     from google.oauth2.credentials import Credentials
-    from mcp_toolkit.servers.email.gmail_client import GmailEmailClient
-    from mcp_toolkit.servers.email import server as email_server
+    from examples.servers.email.gmail_client import GmailEmailClient
+    from examples.servers.email import server as email_server
 
     creds = Credentials.from_authorized_user_file("token.json")
     client = GmailEmailClient(credentials=creds)
