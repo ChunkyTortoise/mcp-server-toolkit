@@ -1,10 +1,20 @@
 """Tests for EnhancedMCP base server."""
 
+from typing import Annotated
+
 import pytest
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.resolve import Resolve
+from pydantic import BaseModel
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.framework.testing import MCPTestClient
+
+
+class Item(BaseModel):
+    sku: str
+    count: int = 1
 
 
 class TestEnhancedMCPInit:
@@ -115,6 +125,87 @@ class TestCachedTool:
         assert await client.call_tool("get_contact", {"contact_id": "1"}) == "old:eu"
         await server.cache.delete(server.cache_key("get_contact", contact_id="1", region="eu"))
         assert await client.call_tool("get_contact", {"contact_id": "1"}) == "new:eu"
+
+    @pytest.mark.parametrize("sent", [5, 5.0, "5"])
+    @pytest.mark.parametrize("named", [5, 5.0, "5"])
+    async def test_cache_key_converts_arguments_like_a_call(self, sent, named):
+        server, runs = EnhancedMCP("shop"), []
+
+        @server.cached_tool()
+        async def price(amount: float, currency: str = "usd") -> str:
+            runs.append(amount)
+            return f"{amount} {currency}"
+
+        client = MCPTestClient(server)
+        for _ in range(2):
+            await client.call_tool("price", {"amount": sent})
+        assert runs == [5.0]
+        await server.cache.delete(server.cache_key("price", amount=named))
+        await client.call_tool("price", {"amount": sent})
+        assert runs == [5.0, 5.0], "the entry was still there"
+
+    async def test_cache_key_takes_a_dict_or_a_model_for_a_model_parameter(self):
+        server, runs = EnhancedMCP("shop"), []
+
+        @server.cached_tool()
+        async def quote(item: Item) -> str:
+            runs.append(item.sku)
+            return item.sku
+
+        client = MCPTestClient(server)
+        for named in ({"sku": "a"}, {"sku": "a", "count": "1"}, Item(sku="a")):
+            await client.call_tool("quote", {"item": {"sku": "a"}})
+            await server.cache.delete(server.cache_key("quote", item=named))
+        await client.call_tool("quote", {"item": {"sku": "a"}})
+        assert runs == ["a"] * 4
+
+    async def test_a_context_parameter_is_not_part_of_the_key(self):
+        server, runs = EnhancedMCP("shop"), []
+
+        @server.cached_tool()
+        async def stock(sku: str, ctx: Context) -> str:
+            assert isinstance(ctx, Context)
+            runs.append(sku)
+            return sku
+
+        client = MCPTestClient(server)
+        for _ in range(2):
+            await client.call_tool("stock", {"sku": "a"})
+        assert runs == ["a"], "the second call missed the cache"
+        await server.cache.delete(server.cache_key("stock", sku="a"))
+        await client.call_tool("stock", {"sku": "a"})
+        assert runs == ["a", "a"]
+
+    async def test_cache_key_refuses_what_could_never_name_an_entry(self):
+        server = EnhancedMCP("shop")
+
+        @server.cached_tool()
+        async def price(amount: float, currency: str = "usd") -> str:
+            return f"{amount} {currency}"
+
+        @server.traced_tool()
+        async def ping() -> str:
+            return "pong"
+
+        def tenant() -> str:
+            return "a"
+
+        @server.cached_tool()
+        async def report(name: str, owner: Annotated[str, Resolve(tenant)]) -> str:
+            return f"{owner}:{name}"
+
+        with pytest.raises(ValueError, match="No cached tool named 'prices'"):
+            server.cache_key("prices", amount=5)
+        with pytest.raises(ValueError, match="No cached tool named 'ping'"):
+            server.cache_key("ping")
+        with pytest.raises(ValueError, match="no argument named 'curency'"):
+            server.cache_key("price", amount=5, curency="eur")
+        with pytest.raises(ValueError, match="amount"):
+            server.cache_key("price", currency="eur")
+        with pytest.raises(ValueError, match="amount"):
+            server.cache_key("price", amount="five")
+        with pytest.raises(ValueError, match="filled by a resolver"):
+            server.cache_key("report", name="q4")
 
 
 class TestRateLimitedTool:

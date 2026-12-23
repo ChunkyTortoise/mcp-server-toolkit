@@ -18,7 +18,8 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
 - `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
-- `cached_tool` entries have a new key format, so `CacheLayer.make_key(...)` alone no longer names one and deleting by it does nothing. Use the new `EnhancedMCP.cache_key(tool_name, **arguments)` with `cache.delete()`.
+- `cached_tool` entries have a new key format, so `CacheLayer.make_key(...)` alone no longer names one and deleting by it does nothing. Use the new `EnhancedMCP.cache_key(tool_name, **arguments)` with `cache.delete()`. It converts arguments and fills in defaults as a call does, and raises `ValueError` for a tool or argument it does not know.
+- `SQLGenerator.validate()` raises `SQLCheckUnavailable` (an `ImportError`) when sqlglot is not installed. Before, it returned `(False, "SQL parsing error: ...")`, which read as a verdict on the SQL.
 
 ### Added
 
@@ -62,6 +63,9 @@ All notable changes to mcp-server-toolkit are documented here.
 ### Security
 
 - `database_query`: a Unicode-escaped identifier (`U&"..."`) is refused. sqlglot kept the escapes while Postgres decoded them, so a denied function such as `pg_terminate_backend` passed the validator. The read-only role still blocked writes and ungranted tables, but the role could end its own other sessions. A live Postgres test covers it. Tested on sqlglot 30.24, 30.31 and 30.40, because newer versions decode these names themselves.
+- `database_query`: a denied function called in dot notation, `(value).function`, is refused. Postgres runs it as a normal call and the function check did not see it, so a caller could reach functions such as `pg_terminate_backend` within the limits of its database role. Writes stayed blocked by the statement check and the read-only transaction.
+- `database_query`: `EXPLAIN` options must be plain words, so a quoted or escaped `ANALYZE` is refused. The function list now also covers index maintenance, snapshot export, server configuration files and functions added in Postgres 17 and 18.
+- A written corpus of 137 SQL statements for the read-only check (`tests/adversarial/sql_corpus.jsonl`).
 - `APIKeyAuth.register_key(scopes=[])` grants no scope. Before, an empty list silently became `["read"]`; only an omitted `scopes` does now.
 - `cached_tool` keys on the server name and the registered tool name. Before, two tools built by one factory function shared entries and could return each other's results.
 - `RedisCache.clear()` deletes cache entries only. Before, it also deleted the rate limiter's windows when both used one Redis database, which reset every caller's limit.
