@@ -5,7 +5,10 @@ from __future__ import annotations
 from typing import Protocol
 
 from mcp_toolkit.servers.database_query.schema_inspector import DatabaseSchema
-from mcp_toolkit.servers.database_query.sql_safety import validate_read_only
+from mcp_toolkit.servers.database_query.sql_safety import (
+    SQLCheckUnavailable,
+    validate_read_only,
+)
 
 
 class LLMProvider(Protocol):
@@ -55,9 +58,12 @@ class SQLGenerator:
 
         Returns (is_valid, error_or_sql). On success the second item is the exact string
         that was checked: no transpile round trip, which would rewrite pgvector ``<=>``.
+        Raises SQLCheckUnavailable when sqlglot is missing: that is not a verdict.
         """
         try:
             validate_read_only(sql, self._dialect)
+        except SQLCheckUnavailable:
+            raise
         except ValueError as e:
             return False, str(e)
         except Exception as e:

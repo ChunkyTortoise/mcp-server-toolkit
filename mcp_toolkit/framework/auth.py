@@ -62,11 +62,14 @@ class APIKeyAuth:
         scopes: list[str] | None = None,
         rate_limit: int = 100,
     ) -> APIKeyRecord:
-        """Register a new API key."""
+        """Register a new API key.
+
+        ``scopes`` omitted (None) grants ``read``. An empty list grants nothing.
+        """
         record = APIKeyRecord(
             key_hash=self.hash_key(api_key),
             client_id=client_id,
-            scopes=scopes or ["read"],
+            scopes=["read"] if scopes is None else list(scopes),
             rate_limit=rate_limit,
         )
         self._keys[record.key_hash] = record
@@ -345,7 +348,7 @@ class OAuthAuth:
         """Issue a test token. Production should use a real authorization server."""
         payload = {
             "client_id": client_id,
-            "scopes": scopes or ["read"],
+            "scopes": ["read"] if scopes is None else list(scopes),
             "exp": time.time() + expires_in,
             "iss": self._issuer,
         }

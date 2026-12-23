@@ -6,7 +6,7 @@ import functools
 import logging
 from typing import Any, Callable
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from mcp_toolkit.framework.auth import _audit, _hash_id
 from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
@@ -35,6 +35,7 @@ class EnhancedMCP(MCPServer):
     def __init__(self, name: str, **kwargs: Any) -> None:
         super().__init__(name, **kwargs)
         self._cache = CacheLayer(InMemoryCache())
+        self._cached_tools: set[str] = set()
         self._rate_limiter = RateLimiter()
         self._telemetry = TelemetryProvider(name)
         self._setup_telemetry()
@@ -57,6 +58,38 @@ class EnhancedMCP(MCPServer):
     @property
     def telemetry(self) -> TelemetryProvider:
         return self._telemetry
+
+    def _cache_key(self, tool_name: str, args: tuple, kwargs: dict[str, Any]) -> str:
+        # The SDK adds the Context to a call, so a caller of cache_key() cannot name it.
+        kwargs = {k: v for k, v in kwargs.items() if not isinstance(v, Context)}
+        return f"{self.name}:{tool_name}:{CacheLayer.make_key(tool_name, args, kwargs)}"
+
+    def cache_key(self, tool_name: str, /, **arguments: Any) -> str:
+        """Key under which ``cached_tool`` stores one MCP call's result.
+
+        Use it to drop an entry after a write::
+
+            await mcp.cache.delete(mcp.cache_key("get_contact", contact_id="1"))
+
+        ``tool_name`` is the registered name. Pass what an MCP client would send: the
+        arguments go through the same conversion and defaults as a call, so ``5``,
+        ``5.0`` and ``"5"`` name one entry of a ``float`` parameter. Leave out a
+        ``Context`` parameter. A direct Python call to the function is not converted,
+        so its entry may have another key.
+
+        Raises ``ValueError`` instead of returning a key that names nothing: for a tool
+        that is not a ``cached_tool`` here, an unknown, missing or invalid argument, or
+        a tool with ``Resolve(...)`` parameters, whose values exist only during a call.
+        """
+        tool = self._tool_manager.get_tool(tool_name) if tool_name in self._cached_tools else None
+        if tool is None:
+            raise ValueError(f"No cached tool named {tool_name!r} on server {self.name!r}")
+        if tool.resolved_params:
+            raise ValueError(f"{tool_name!r} has parameters filled by a resolver during the call")
+        fields = tool.fn_metadata.arg_model.model_fields
+        for name in arguments.keys() - {f.alias or n for n, f in fields.items()}:
+            raise ValueError(f"Tool {tool_name!r} has no argument named {name!r}")
+        return self._cache_key(tool_name, (), tool.fn_metadata.validate_arguments(arguments))
 
     def _register_tool(
         self, func: Callable, wrapper: Callable, tool_kwargs: dict[str, Any]
@@ -86,7 +119,9 @@ class EnhancedMCP(MCPServer):
                 async with self._telemetry.tool_call(func.__name__):
                     access = get_request_access_token()
                     if access is not None:
-                        annotate_call(**{"mcp.subject": _hash_id(access.subject or access.client_id)})
+                        annotate_call(
+                            **{"mcp.subject": _hash_id(access.subject or access.client_id)}
+                        )
                     return await func(*args, **kwargs)
 
             wrapper.__wrapped__ = func  # type: ignore[attr-defined]
@@ -100,6 +135,9 @@ class EnhancedMCP(MCPServer):
         Authenticated HTTP calls refuse: a cache hit would skip handler-level
         authorization and the shared local cache has no tenant boundary.
         Results that are "Error..." strings are returned but never cached.
+        Entries are keyed by server name, registered tool name and arguments;
+        :meth:`cache_key` returns the key, to delete an entry after a write.
+        A ``Context`` parameter is not part of the key, so the result must not depend on it.
 
         Usage:
             @mcp.cached_tool(ttl=600)
@@ -111,6 +149,9 @@ class EnhancedMCP(MCPServer):
         """
 
         def decorator(func: Callable) -> Callable:
+            # The registered name, not func.__name__: tools built by one factory share that.
+            tool_name = tool_kwargs.get("name") or func.__name__
+
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 async with self._telemetry.tool_call(func.__name__) as call:
@@ -122,7 +163,7 @@ class EnhancedMCP(MCPServer):
                         raise Forbidden(
                             "Forbidden: cached_tool is unavailable for authenticated HTTP calls"
                         )
-                    cache_key = CacheLayer.make_key(func.__name__, args, kwargs)
+                    cache_key = self._cache_key(tool_name, args, kwargs)
                     cached = await self._cache.get(cache_key)
                     if cached is not None:
                         call["cache_hit"] = True
@@ -136,7 +177,9 @@ class EnhancedMCP(MCPServer):
                     return result
 
             wrapper.__wrapped__ = func
-            return self._register_tool(func, wrapper, tool_kwargs)
+            registered = self._register_tool(func, wrapper, tool_kwargs)
+            self._cached_tools.add(tool_name)
+            return registered
 
         return decorator
 

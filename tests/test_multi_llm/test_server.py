@@ -178,11 +178,9 @@ class TestQueryCheap:
         assert "gemini-2.0-flash-lite" in result
 
     async def test_no_providers_returns_error(self, empty_client):
-        result = await empty_client.call_tool(
-            "query_cheap", {"prompt": "No providers test query"}
-        )
-        assert "Error" in result
-        assert "cheap providers" in result
+        result = await empty_client.call_tool_result("query_cheap", {"prompt": "No providers test query"})
+        assert result.is_error
+        assert "cheap providers" in result.content[0].text
 
     async def test_falls_back_to_openai_when_gemini_unavailable(self, client):
         providers = {
@@ -213,14 +211,28 @@ class TestQueryCheap:
 class TestQueryCheapErrorsNotCached:
     async def test_error_is_not_cached_after_providers_recover(self, empty_client):
         prompt = "Error must not stick omega"
-        first = await empty_client.call_tool("query_cheap", {"prompt": prompt})
-        assert first.startswith("Error")
+        first = await empty_client.call_tool_result("query_cheap", {"prompt": prompt})
+        assert first.is_error
 
         # Providers come back inside the 300 s TTL: the same prompt must now succeed.
         configure(providers={ProviderName.GEMINI: MockProvider(ProviderName.GEMINI, "g")})
         second = await empty_client.call_tool("query_cheap", {"prompt": prompt})
         assert not second.startswith("Error")
         assert "gemini-2.0-flash-lite" in second
+
+
+class TestOutageIsReported:
+    @pytest.mark.parametrize("tool", ["query_cheap", "query_best"])
+    async def test_outage_is_an_error_result_and_a_failed_span(self, client, tool):
+        failing = MockProvider(ProviderName.GEMINI)
+        failing.query = AsyncMock(side_effect=Exception("sk-sentinel leaked by driver"))
+        configure(providers={ProviderName.GEMINI: failing})
+        multi_llm_mcp.telemetry.clear_spans()
+        result = await client.call_tool_result(tool, {"prompt": f"outage {tool}"})
+        assert result.is_error
+        assert "sk-sentinel" not in result.content[0].text
+        spans = [s for s in multi_llm_mcp.telemetry.spans if s.name == f"tool.{tool}"]
+        assert [s.attributes["tool.success"] for s in spans] == [False]
 
 
 class TestQueryBest:
@@ -232,11 +244,9 @@ class TestQueryBest:
         assert "gpt-5.5" in result
 
     async def test_no_providers_returns_error(self, empty_client):
-        result = await empty_client.call_tool(
-            "query_best", {"prompt": "No providers premium test"}
-        )
-        assert "Error" in result
-        assert "premium providers" in result
+        result = await empty_client.call_tool_result("query_best", {"prompt": "No providers premium test"})
+        assert result.is_error
+        assert "premium providers" in result.content[0].text
 
     async def test_falls_back_to_gemini_when_openai_unavailable(self, client):
         providers = {
