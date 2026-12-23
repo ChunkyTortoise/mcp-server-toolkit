@@ -109,6 +109,11 @@ class InMemoryCache(CacheBackend):
 _REDIS_TRANSIENT = (ConnectionError, TimeoutError, OSError)
 
 
+#: Prefix of every cache entry in Redis. The rate limiter keeps its state under
+#: ``mcp:ratelimit:`` in what may be the same database, so ``clear`` must not match it.
+_REDIS_PREFIX = "mcp:cache:"
+
+
 class RedisCache(CacheBackend):
     """Redis-backed cache.
 
@@ -158,7 +163,7 @@ class RedisCache(CacheBackend):
         if client is None:
             return await self._fallback.get(key)
         try:
-            raw = await client.get(f"mcp:{key}")
+            raw = await client.get(f"{_REDIS_PREFIX}{key}")
             return json.loads(raw) if raw else None
         except _REDIS_TRANSIENT as exc:
             if self._fallback_to_memory:
@@ -172,7 +177,7 @@ class RedisCache(CacheBackend):
             await self._fallback.set(key, value, ttl)
             return
         try:
-            await client.setex(f"mcp:{key}", ttl, json.dumps(value, default=str))
+            await client.setex(f"{_REDIS_PREFIX}{key}", ttl, json.dumps(value, default=str))
         except _REDIS_TRANSIENT as exc:
             if self._fallback_to_memory:
                 logger.warning("Redis set error (%s); writing to in-memory fallback.", exc)
@@ -186,7 +191,7 @@ class RedisCache(CacheBackend):
             await self._fallback.delete(key)
             return
         try:
-            await client.delete(f"mcp:{key}")
+            await client.delete(f"{_REDIS_PREFIX}{key}")
         except _REDIS_TRANSIENT as exc:
             if self._fallback_to_memory:
                 logger.warning("Redis delete error (%s); using in-memory fallback.", exc)
@@ -200,7 +205,7 @@ class RedisCache(CacheBackend):
             await self._fallback.clear()
             return
         try:
-            keys = await client.keys("mcp:*")
+            keys = await client.keys(f"{_REDIS_PREFIX}*")
             if keys:
                 await client.delete(*keys)
         except _REDIS_TRANSIENT as exc:

@@ -66,6 +66,42 @@ class TestCachedTool:
         await client.call_tool("greet", {"name": "Test"})
         assert len(server.telemetry.spans) >= 1
 
+    async def test_cache_key_separates_tools_from_one_factory(self):
+        server, runs = EnhancedMCP("factory"), []
+
+        def register(region: str) -> None:
+            @server.cached_tool(name=f"stock_{region}")
+            async def stock(sku: str) -> str:
+                runs.append(region)
+                return f"{region}:{sku}"
+
+        register("eu")
+        register("us")
+        client = MCPTestClient(server)
+        for _ in range(2):
+            assert await client.call_tool("stock_eu", {"sku": "a"}) == "eu:a"
+            assert await client.call_tool("stock_us", {"sku": "a"}) == "us:a"
+        assert runs == ["eu", "us"]
+
+    async def test_cache_key_separates_servers_sharing_a_backend(self):
+        from mcp_toolkit.framework.caching import InMemoryCache
+
+        shared = InMemoryCache()
+
+        def build(name: str) -> MCPTestClient:
+            server = EnhancedMCP(name)
+            server.cache.initialize(shared)
+
+            @server.cached_tool()
+            async def whoami() -> str:
+                return name
+
+            return MCPTestClient(server)
+
+        first, second = build("one"), build("two")
+        assert await first.call_tool("whoami", {}) == "one"
+        assert await second.call_tool("whoami", {}) == "two"
+
 
 class TestRateLimitedTool:
     @pytest.fixture

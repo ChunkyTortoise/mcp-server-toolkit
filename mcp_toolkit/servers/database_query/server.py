@@ -39,7 +39,10 @@ from mcp_toolkit.servers.database_query.schema_inspector import (
     SchemaInspector,
 )
 from mcp_toolkit.servers.database_query.sql_generator import LLMProvider, SQLGenerator
-from mcp_toolkit.servers.database_query.sql_safety import validate_single_read
+from mcp_toolkit.servers.database_query.sql_safety import (
+    SQLCheckUnavailable,
+    validate_single_read,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,8 @@ _DB_ERROR_MESSAGES = {
     "InsufficientPrivilegeError": "Query refused: permission denied",
     "ReadOnlySQLTransactionError": "Query refused: read-only transaction",
 }
+
+_CHECK_UNAVAILABLE = "SQL checking is unavailable, so no query was run"
 
 
 class DatabaseClient(Protocol):
@@ -202,6 +207,9 @@ def create_server(
             raise ToolError("No database configured")
         try:
             validate_single_read(sql)
+        except SQLCheckUnavailable:
+            logger.error("database_query cannot check SQL: sqlglot is not installed")
+            raise ToolError(_CHECK_UNAVAILABLE) from None
         except Exception:
             raise ToolError("Query refused: only one read-only statement is allowed") from None
         try:
@@ -249,6 +257,9 @@ def create_server(
         schema = await get_schema()
         try:
             _, is_valid, validated = await generator.generate_and_validate(question, schema)
+        except SQLCheckUnavailable:
+            logger.error("database_query cannot check SQL: sqlglot is not installed")
+            raise ToolError(_CHECK_UNAVAILABLE) from None
         except Exception as exc:
             logger.warning("database_query SQL generation failed: %s", type(exc).__name__)
             raise ToolError("SQL generation failed") from None

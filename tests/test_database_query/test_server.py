@@ -457,3 +457,34 @@ class TestMainHappyPaths:
         assert kwargs["transport"] == "streamable-http"
         assert kwargs["host"] == "127.0.0.1" and kwargs["port"] == 8123
         assert kwargs["transport_security"] == settings.http.transport_security
+
+
+class TestSqlCheckingUnavailable:
+    """Without sqlglot nothing can be checked: say so, and run nothing."""
+
+    @pytest.fixture(autouse=True)
+    def _no_sqlglot(self, monkeypatch):
+        import sys
+
+        monkeypatch.setitem(sys.modules, "sqlglot", None)
+
+    async def test_run_sql_reports_unavailable_and_runs_nothing(self, mock_db):
+        calls = []
+
+        class Client:
+            async def fetch_bounded(self, sql, max_rows):
+                calls.append(sql)
+                return [], False
+
+        client = MCPTestClient(create_server(DatabaseServerSettings(), Client()))
+        result = await client.call_tool_result("run_sql", {"sql": "SELECT 1"})
+        assert result.is_error
+        assert "SQL checking is unavailable" in result.content[0].text
+        assert "refused" not in result.content[0].text
+        assert calls == []
+
+    @pytest.mark.parametrize("tool", sorted(NL_TOOLS))
+    async def test_generated_sql_reports_unavailable(self, configured_server, tool):
+        result = await configured_server.call_tool_result(tool, {"question": "how many users"})
+        assert result.is_error
+        assert "SQL checking is unavailable" in result.content[0].text

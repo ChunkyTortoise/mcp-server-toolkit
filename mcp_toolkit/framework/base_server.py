@@ -86,7 +86,9 @@ class EnhancedMCP(MCPServer):
                 async with self._telemetry.tool_call(func.__name__):
                     access = get_request_access_token()
                     if access is not None:
-                        annotate_call(**{"mcp.subject": _hash_id(access.subject or access.client_id)})
+                        annotate_call(
+                            **{"mcp.subject": _hash_id(access.subject or access.client_id)}
+                        )
                     return await func(*args, **kwargs)
 
             wrapper.__wrapped__ = func  # type: ignore[attr-defined]
@@ -100,6 +102,7 @@ class EnhancedMCP(MCPServer):
         Authenticated HTTP calls refuse: a cache hit would skip handler-level
         authorization and the shared local cache has no tenant boundary.
         Results that are "Error..." strings are returned but never cached.
+        Entries are keyed by server name, registered tool name and arguments.
 
         Usage:
             @mcp.cached_tool(ttl=600)
@@ -111,6 +114,9 @@ class EnhancedMCP(MCPServer):
         """
 
         def decorator(func: Callable) -> Callable:
+            # The registered name, not func.__name__: tools built by one factory share that.
+            tool_name = tool_kwargs.get("name") or func.__name__
+
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 async with self._telemetry.tool_call(func.__name__) as call:
@@ -122,7 +128,8 @@ class EnhancedMCP(MCPServer):
                         raise Forbidden(
                             "Forbidden: cached_tool is unavailable for authenticated HTTP calls"
                         )
-                    cache_key = CacheLayer.make_key(func.__name__, args, kwargs)
+                    digest = CacheLayer.make_key(tool_name, args, kwargs)
+                    cache_key = f"{self.name}:{tool_name}:{digest}"
                     cached = await self._cache.get(cache_key)
                     if cached is not None:
                         call["cache_hit"] = True

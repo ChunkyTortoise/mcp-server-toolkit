@@ -310,3 +310,20 @@ async def test_explain_returns_the_plan(jwks):
         is_error, text = await s.call("run_sql", sql="EXPLAIN SELECT id FROM items")
     assert not is_error
     assert text.startswith("| QUERY PLAN |") and "items" in text
+
+
+async def test_unicode_escaped_function_cannot_end_another_session(jwks):
+    """Postgres reads U&"pg_terminate\\005fbackend" as the denied function's name."""
+    import asyncpg
+
+    victim = await asyncpg.connect(DATABASE_URL)
+    try:
+        pid = await victim.fetchval("SELECT pg_backend_pid()")
+        async with session(jwks) as (_, s, _bearer):
+            is_error, text = await s.call(
+                "run_sql", sql=f'SELECT U&"pg_terminate\\005fbackend"({pid})'
+            )
+        assert is_error and "refused" in text
+        assert await victim.fetchval("SELECT 1") == 1
+    finally:
+        await victim.close()

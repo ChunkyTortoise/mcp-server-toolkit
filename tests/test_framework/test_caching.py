@@ -1,6 +1,7 @@
 """Tests for caching module."""
 
 import asyncio
+import fnmatch
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -140,7 +141,7 @@ class TestRedisCache:
         cache._client = mock_client
 
         await cache.set("mykey", "value")
-        assert seen_keys[0] == "mcp:mykey"
+        assert seen_keys[0] == "mcp:cache:mykey"
 
     async def test_delete_calls_redis(self):
         cache = RedisCache()
@@ -154,12 +155,17 @@ class TestRedisCache:
         cache._client = mock_client
 
         await cache.delete("target")
-        assert "mcp:target" in deleted
+        assert "mcp:cache:target" in deleted
 
-    async def test_clear_deletes_all_mcp_keys(self):
+    async def test_clear_deletes_cache_keys_only(self):
         cache = RedisCache()
         mock_client = self._make_mock_redis()
-        mock_client.keys = AsyncMock(return_value=["mcp:a", "mcp:b"])
+        stored = ["mcp:cache:a", "mcp:cache:b", "mcp:ratelimit:caller"]
+
+        async def matching(pattern):
+            return [k for k in stored if fnmatch.fnmatch(k, pattern)]
+
+        mock_client.keys = matching
         deleted: list = []
 
         async def capture_delete(*keys):
@@ -169,8 +175,7 @@ class TestRedisCache:
         cache._client = mock_client
 
         await cache.clear()
-        assert "mcp:a" in deleted
-        assert "mcp:b" in deleted
+        assert deleted == ["mcp:cache:a", "mcp:cache:b"]
 
     async def test_clear_with_no_keys_is_safe(self):
         cache = RedisCache()

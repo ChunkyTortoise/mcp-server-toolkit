@@ -15,6 +15,9 @@ All notable changes to mcp-server-toolkit are documented here.
 - `OAuthAuth` is no longer exported from `mcp_toolkit` or `mcp_toolkit.framework`; import it from `mcp_toolkit.framework.auth` if a test still needs the stub.
 - The `mcp-toolkit-email`, `-calendar`, `-crm-ghl` and `-embedding` console scripts exit with status 2 when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set (`-embedding` runs on the real client when `GEMINI_API_KEY` is set). Importing the server modules and calling their tools still uses the mock.
 
+- `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
+- `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
+
 ### Added
 
 - `database_query.run_sql(sql)`: one read-only statement, validated by the shared AST validator, read one row at a time through a server-side cursor in a READ ONLY transaction, with a row cap (`MCP_DB_MAX_ROWS`, default 100), a byte budget on the rows read (`MCP_DB_MAX_RESULT_BYTES`, default 1000000), a server-side `statement_timeout` set on every transaction (`MCP_DB_STATEMENT_TIMEOUT_MS`, default 5000), an output size cap (`MCP_DB_MAX_OUTPUT_CHARS`, default 20000) and a truncation note. sqlglot log records are dropped while caller SQL is parsed, so statement text does not reach the logs, and `ts_stat` and `ts_rewrite` (which run SQL from a string) join the function denylist.
@@ -40,6 +43,11 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Security
 
+- `database_query`: a Unicode-escaped identifier (`U&"..."`) is refused. sqlglot kept the escapes while Postgres decoded them, so a denied function such as `pg_terminate_backend` passed the validator. The read-only role still blocked writes and ungranted tables, but the role could end its own other sessions. A live Postgres test covers it.
+- `APIKeyAuth.register_key(scopes=[])` grants no scope. Before, an empty list silently became `["read"]`; only an omitted `scopes` does now.
+- `cached_tool` keys on the server name and the registered tool name. Before, two tools built by one factory function shared entries and could return each other's results.
+- `RedisCache.clear()` deletes cache entries only. Before, it also deleted the rate limiter's windows when both used one Redis database, which reset every caller's limit.
+- `database_query` reports "SQL checking is unavailable" when `sqlglot` is not installed, instead of reporting a refusal. No query ran in either case.
 - Outbound calls share one address classifier (`mcp_toolkit.framework.net_safety`) covering IPv4 embedded in IPv6 (mapped, NAT64, 6to4); the A2A webhook is checked and never follows redirects, and DNS lookups run off the event loop. The scraper drops client auth, not just headers, when a redirect leaves the original origin, and scrape tools return a generic `ToolError` on refusal.
 - Gemini API keys are sent in the `x-goog-api-key` header, not URL query strings; the A2A example binds `127.0.0.1`.
 - Dependency bumps for advisories tracked by Dependabot: the `files` extra floor moves to `pypdf>=6.21.4` (GHSA-6c7f-9265-g8fw, GHSA-jr96-gvgh-j3r4, GHSA-gmh7-3g9r-mjh5: repeated/malformed xref and missing-object references could blow up runtimes; the bump also picks up the 6.20.x to 6.21.1 fixes), and the lock resolves `certifi` to 2026.10.23 (GHSA-6q48-6c7w-9gw2: emSign root CAs with compromised intermediate keys). `certifi` is transitive (via `httpx`); the floor applies to this repo's lockfile and environments, and a fresh downstream resolve takes the patched release by default.

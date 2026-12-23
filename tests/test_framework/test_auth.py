@@ -279,3 +279,37 @@ class TestHS256SecretLength:
 
         with pytest.raises(ValueError, match="at least 32 bytes"):
             JWTTokenVerifier(secret="ci", audience="http://127.0.0.1:8000/mcp")
+
+
+class TestEmptyScopes:
+    """An explicit empty list grants nothing; only an omitted list defaults to read."""
+
+    async def test_empty_scopes_are_refused_before_the_tool_body(self):
+        from mcp_toolkit.framework.base_server import EnhancedMCP
+        from mcp_toolkit.framework.testing import MCPTestClient
+
+        auth, server, ran = APIKeyAuth(), EnhancedMCP("empty-scopes"), []
+        auth.register_key("sk-none", "nobody", scopes=[])
+        auth.register_key("sk-default", "reader")
+
+        @server.auth_tool(auth, required_scope="read")
+        async def read_it(api_key: str = "") -> str:
+            ran.append(api_key)
+            return "ok"
+
+        client = MCPTestClient(server)
+        refused = await client.call_tool_result("read_it", {"api_key": "sk-none"})
+        assert refused.is_error and "Forbidden" in refused.content[0].text
+        assert ran == []
+        assert await client.call_tool("read_it", {"api_key": "sk-default"}) == "ok"
+
+    async def test_empty_scopes_on_a_test_token_grant_nothing(self):
+        auth = OAuthAuth(secret="s")
+        assert (await auth.authenticate(auth.issue_token("c", scopes=[]))).scopes == []
+        assert (await auth.authenticate(auth.issue_token("d"))).scopes == ["read"]
+
+    def test_scopes_do_not_change_with_the_callers_list(self):
+        granted = ["read"]
+        record = APIKeyAuth().register_key("sk-copy", "c", scopes=granted)
+        granted.append("admin")
+        assert record.scopes == ["read"]

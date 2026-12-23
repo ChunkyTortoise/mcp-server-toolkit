@@ -7,7 +7,8 @@ The validator is a sqlglot AST allowlist: only SELECT, set operations
 (UNION/INTERSECT/EXCEPT), VALUES and a non-executing EXPLAIN are accepted. DML/DDL
 anywhere in the tree, SELECT ... INTO, COPY, statements sqlglot cannot parse, and a
 fixed denylist of functions (file access, large objects, backend control, dblink,
-set_config) are rejected.
+set_config) are rejected. So is any Unicode-escaped identifier (U&"..."): Postgres
+decodes the escapes and sqlglot does not, so the two would read different names.
 
 This is defense in depth, not a security boundary. The function list is a fixed
 denylist: a function that is not on it passes the validator. The grants of the
@@ -26,6 +27,7 @@ import logging
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 # SQL statement types that are never allowed in read-only mode.
 _WRITE_STATEMENT_TYPES = {
@@ -209,9 +211,42 @@ def _quiet_sqlglot() -> Iterator[None]:
         _parsing.reset(token)
 
 
-def _parse(sql: str, dialect: str) -> list:
-    import sqlglot
+class SQLCheckUnavailable(ImportError):
+    """sqlglot is not installed, so no SQL can be checked and none may run."""
 
+
+def _load_sqlglot() -> Any:
+    try:
+        import sqlglot
+    except ImportError as exc:
+        raise SQLCheckUnavailable(
+            "Install sqlglot: pip install mcp-server-toolkit[database]"
+        ) from exc
+    return sqlglot
+
+
+def _refuse_unicode_identifiers(sql: str, dialect: str) -> None:
+    """Raise ValueError if sql has a U&"..." identifier outside strings and comments.
+
+    sqlglot reads one as the column U, the operator & and a quoted name with its
+    escapes intact. With no space between them, that is one identifier to Postgres.
+    """
+    with _quiet_sqlglot():
+        tokens = _load_sqlglot().tokenize(sql, read=dialect)
+    for u, amp, name in zip(tokens, tokens[1:], tokens[2:]):
+        if (
+            u.token_type.name == "VAR"
+            and u.text.upper() == "U"
+            and amp.token_type.name == "AMP"
+            and name.token_type.name == "IDENTIFIER"
+            and u.end + 1 == amp.start
+            and amp.end + 1 == name.start
+        ):
+            _reject("a Unicode-escaped identifier")
+
+
+def _parse(sql: str, dialect: str) -> list:
+    sqlglot = _load_sqlglot()
     with _quiet_sqlglot():
         return [s for s in sqlglot.parse(sql, read=dialect) if s is not None]
 
@@ -243,11 +278,8 @@ def _validate_explain(rest: str, dialect: str) -> None:
 
 def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     """Raise ValueError unless every statement in sql is a plain read."""
-    try:
-        from sqlglot import exp
-    except ImportError as exc:
-        raise ImportError("Install sqlglot: pip install mcp-server-toolkit[database]") from exc
-
+    exp = _load_sqlglot().exp
+    _refuse_unicode_identifiers(sql, dialect)
     statements = _parse(sql, dialect)
     if not statements:
         _reject("an empty statement")

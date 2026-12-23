@@ -26,6 +26,8 @@ from pathlib import Path
 # Add repo root to path when running directly
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from evals.routing_harness import StubProvider, call_route, parse_route, stub_providers, trip
 from mcp_toolkit.servers.multi_llm.models import CircuitBreaker, ProviderName
 
@@ -74,7 +76,7 @@ def _recovery_after_outage(tool: str) -> tuple[str, str]:
     """Total outage, then every provider recovers: what does the next identical call return?
 
     Returns (expected, actual). The tool should answer from the first provider once
-    the providers are back. ``cached_tool`` does not cache "Error..." results, so
+    the providers are back. The outage raises ``ToolError``, which is never cached, so
     the identical call after recovery is answered instead of replaying the error.
     """
     from mcp_toolkit.servers.multi_llm import server as multi_llm
@@ -82,7 +84,12 @@ def _recovery_after_outage(tool: str) -> tuple[str, str]:
     providers = stub_providers()
     for p in providers.values():
         p.fail = True
-    asyncio.run(call_route(tool, providers))
+    try:
+        asyncio.run(call_route(tool, providers))
+    except ToolError:
+        pass
+    else:
+        return "an error result during the outage", "a successful result"
     for p in providers.values():
         p.fail = False
         p.circuit_breaker = CircuitBreaker()

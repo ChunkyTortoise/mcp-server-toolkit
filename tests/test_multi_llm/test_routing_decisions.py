@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from evals.routing_harness import StubProvider, call_route, parse_route, stub_providers
 from mcp_toolkit.framework.testing import MCPTestClient
@@ -87,9 +88,8 @@ class TestRoutingDecisions:
     async def test_every_provider_down_returns_an_error_not_a_route(self, providers):
         for p in providers.values():
             p.fail = True
-        text = await call_route("query_best", providers)
-        assert parse_route(text) is None
-        assert text == "Error: No premium providers available."
+        with pytest.raises(ToolError, match="No premium providers available"):
+            await call_route("query_best", providers)
         assert [len(p.calls) for p in providers.values()] == [1, 1, 1]
 
 
