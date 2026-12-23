@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It returns rows for a `SELECT`, then refuses the query in the picture. Starting from an empty folder and an empty uv cache, that took [53 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1328 passed, 37 skipped, 6 xfailed`.
+It returns rows for a `SELECT`, then refuses the query in the picture. Starting from an empty folder and an empty uv cache, that took [53 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1478 passed, 38 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -32,7 +32,7 @@ Install from this checkout. The package on PyPI is an old preview without this c
 | Token | Missing, forged or expired tokens, and tokens for another server ([HTTP tests](tests/test_gateway/test_transport_auth.py), [auth tests](tests/gates/test_gate_security.py)) |
 | Scope | A valid token without the permission this tool needs ([tests](tests/test_framework/test_guarded_tool.py)) |
 | Call rate | Calls over the limit, counted for each verified caller ([tests](tests/test_framework/test_guarded_tool.py)) |
-| SQL | Anything but one plain read, including a write inside a CTE ([tests](tests/test_database_query/test_sql_safety.py)) |
+| SQL | Anything but one plain read, including a write inside a CTE ([137 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
 
 The first three work on any tool. The SQL check belongs to the included database server.
 
@@ -81,8 +81,9 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1328 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
+| Test suite | **1478 passed**, **38 skipped**, **6 xfailed** | 2026-12-23 |
 | Attack and control cases that end as expected | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
+| SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |
 | Line coverage | **90%**, CI floor **80%** | 2026-12-23 |
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2026-12-04 |

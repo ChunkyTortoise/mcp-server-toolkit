@@ -7,8 +7,12 @@ The validator is a sqlglot AST allowlist: only SELECT, set operations
 (UNION/INTERSECT/EXCEPT), VALUES and a non-executing EXPLAIN are accepted. DML/DDL
 anywhere in the tree, SELECT ... INTO, COPY, statements sqlglot cannot parse, and a
 fixed denylist of functions (file access, large objects, backend control, dblink,
-set_config) are rejected. So is any Unicode-escaped identifier (U&"..."): Postgres
-decodes the escapes and sqlglot does not, so the two would read different names.
+set_config) are rejected. Two spellings that hide a function name from the tree are
+rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some sqlglot
+versions decode, and a denied name after a dot, because Postgres runs (value).function
+as function(value).
+
+tests/adversarial/sql_corpus.jsonl holds the statements this check is tested against.
 
 This is defense in depth, not a security boundary. The function list is a fixed
 denylist: a function that is not on it passes the validator. The grants of the
@@ -56,8 +60,8 @@ _ALLOWED_STATEMENT_TYPES = {"Select", "Union", "Intersect", "Except", "Values"}
 _DENIED_NODE_TYPES = _WRITE_STATEMENT_TYPES | {"Into", "Copy", "Command", "Set"}
 
 # Functions with side effects or file, large-object or network access that a SELECT
-# can call. Audited against pg_proc (schema pg_catalog) on postgres:16, plus the
-# dblink and adminpack extensions. Fixed list: the role's grants cover the rest.
+# can call. Audited against pg_proc (schema pg_catalog) on Postgres 16, 17 and 18, plus
+# the dblink and adminpack extensions. Fixed list: the role's grants cover the rest.
 _DENIED_FUNCTIONS = {
     # backend and server control
     "pg_terminate_backend",
@@ -187,6 +191,24 @@ _DENIED_FUNCTIONS = {
     "database_to_xml_and_xmlschema",
     "ts_stat",
     "ts_rewrite",
+    # index maintenance, snapshots and server configuration files
+    "brin_desummarize_range",
+    "brin_summarize_new_values",
+    "brin_summarize_range",
+    "gin_clean_pending_list",
+    "pg_export_snapshot",
+    "pg_log_standby_snapshot",
+    "pg_hba_file_rules",
+    "pg_ident_file_mappings",
+    "pg_show_all_file_settings",
+    # added in Postgres 17 and 18
+    "pg_ls_summariesdir",
+    "pg_sync_replication_slots",
+    "pg_stat_reset_backend_stats",
+    "pg_clear_attribute_stats",
+    "pg_clear_relation_stats",
+    "pg_restore_attribute_stats",
+    "pg_restore_relation_stats",
 }
 
 # sqlglot logs the full statement, literals included, at WARNING when it falls back
@@ -225,7 +247,33 @@ def _load_sqlglot() -> Any:
     return sqlglot
 
 
-def _refuse_unicode_identifiers(sql: str, dialect: str) -> None:
+def _check_tokens(sql: str, dialect: str) -> None:
+    """Refuse what the parse tree hides: escaped identifiers and dot-notation calls."""
+    with _quiet_sqlglot():
+        tokens = _load_sqlglot().tokenize(sql, read=dialect)
+    _refuse_unicode_identifiers(sql, tokens)
+    _refuse_dot_calls(tokens)
+
+
+def _refuse_dot_calls(tokens: list) -> None:
+    """Raise ValueError if a denied function name follows a dot.
+
+    Postgres runs ``(value).function`` as ``function(value)``. sqlglot reads it as a
+    field, so the function check on the tree never sees it. A column with a denied name
+    is refused too when it is qualified, as in ``t.nextval``. Postgres keeps the case of
+    a quoted name and every denied name is lower case, so ``t."NEXTVAL"`` is a column.
+    """
+    for before, name in zip(tokens, tokens[1:]):
+        # "1." can be one number token, so look at the last character. Quoted text that
+        # happens to end in a dot is not one.
+        if before.token_type.name in ("STRING", "IDENTIFIER") or not before.text.endswith("."):
+            continue
+        called = name.text if name.token_type.name == "IDENTIFIER" else name.text.lower()
+        if called in _DENIED_FUNCTIONS:
+            _reject(f"function '{called}'")
+
+
+def _refuse_unicode_identifiers(sql: str, tokens: list) -> None:
     """Raise ValueError if sql has a U&"..." identifier outside strings and comments.
 
     Older sqlglot reads one as the column U, the operator & and a quoted name with
@@ -233,8 +281,6 @@ def _refuse_unicode_identifiers(sql: str, dialect: str) -> None:
     Postgres. Newer sqlglot (seen in 30.40) decodes it into one identifier token that
     starts at the U. Both are refused, so the verdict does not depend on the version.
     """
-    with _quiet_sqlglot():
-        tokens = _load_sqlglot().tokenize(sql, read=dialect)
     for token in tokens:
         if (
             token.token_type.name == "IDENTIFIER"
@@ -259,8 +305,11 @@ def _parse(sql: str, dialect: str) -> list:
         return [s for s in sqlglot.parse(sql, read=dialect) if s is not None]
 
 
+# Options are plain words, or a word in single quotes, which Postgres takes only as a value.
+# A double-quoted or escaped option name could spell ANALYZE.
 _EXPLAIN_OPTIONS = re.compile(
-    r"^\s*(?:\([^)]*\)|(?:VERBOSE|COSTS|BUFFERS|FORMAT\s+\w+)\s+)*", re.IGNORECASE
+    r"^\s*(?:\((?:[\w\s,]|'\w*')*\)|(?:VERBOSE|COSTS|BUFFERS|FORMAT\s+\w+)\s+)*",
+    re.IGNORECASE | re.ASCII,
 )
 _EXPLAIN_ANALYZE = re.compile(r"\bANALY[SZ]E\b", re.IGNORECASE)
 
@@ -287,7 +336,7 @@ def _validate_explain(rest: str, dialect: str) -> None:
 def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     """Raise ValueError unless every statement in sql is a plain read."""
     exp = _load_sqlglot().exp
-    _refuse_unicode_identifiers(sql, dialect)
+    _check_tokens(sql, dialect)
     statements = _parse(sql, dialect)
     if not statements:
         _reject("an empty statement")
