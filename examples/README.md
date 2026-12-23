@@ -1,6 +1,22 @@
 # Examples and usage reference
 
-Runnable examples live in this directory. Run every command below from the repository root after the [source install](../README.md#quickstart). The sections below were moved here from the top-level README unchanged apart from link paths; the [Decisions, failures, limits](../README.md#decisions-failures-limits) section of the README covers what each demo does and does not show.
+Runnable examples live in this directory. Run every command below from the repository root after the [source install](../README.md#try-it). The sections below were moved here from the top-level README unchanged apart from link paths; [Decisions, failures and limits](../docs/LIMITS.md) covers what each demo does and does not show.
+
+## Install only the extras you need
+
+```bash
+pip install -e "."                 # core framework
+pip install -e ".[database]"       # + PostgreSQL/pgvector (sqlglot, sqlalchemy, asyncpg)
+pip install -e ".[web]"            # + web scraping (beautifulsoup4, lxml)
+pip install -e ".[files]"          # + file processing (pypdf, openpyxl)
+pip install -e ".[redis]"          # + Redis-backed caching
+pip install -e ".[auth]"           # + JWT/OAuth 2.1 (PyJWT[cryptography])
+pip install -e ".[telemetry]"      # + OpenTelemetry + OTLP exporter
+pip install -e ".[gmail]"          # + Gmail client
+pip install -e ".[gcal]"           # + Google Calendar client
+pip install -e ".[all]"            # database, web, files, redis, auth, telemetry
+pip install -e ".[all]" --group dev  # contributors: [all] + test, lint and type tools (needs pip 25.1+)
+```
 
 ## Example index
 
@@ -263,7 +279,7 @@ result = await auth.authenticate("my-api-key")
 
 ### Telemetry
 
-> Note: in the current code, spans are recorded automatically only by `cached_tool`, `rate_limited_tool` and `auth_tool`, the cache attribute is named `cache_hit`, and `cost_usd` appears only when you add it. See [Decisions, failures, limits](../README.md#decisions-failures-limits).
+> Note: in the current code, spans are recorded automatically only by `cached_tool`, `rate_limited_tool` and `auth_tool`, the cache attribute is named `cache_hit`, and `cost_usd` appears only when you add it. See [Decisions, failures, limits](../docs/LIMITS.md).
 
 Tools wrapped with `cached_tool`, `rate_limited_tool` or `auth_tool` record a span automatically. Other tools are instrumented only when you call `telemetry.span()` yourself. Set up the provider:
 

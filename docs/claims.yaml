@@ -32,6 +32,9 @@ baseline: "origin/main @ ac60cdc (PR #104 merged)"
 # bare checkout.
 docs_scanned:
   - README.md
+  - docs/EVIDENCE.md
+  - docs/LIMITS.md
+  - docs/DEPLOYMENT.md
   - docs/CASE_STUDY.md
   - docs/VERIFIED_DEMO.md
   - examples/README.md
@@ -44,6 +47,10 @@ allow:
     where: "evals/RESULTS.md"
     reason: >-
       Per-category case counts in the eval coverage table. The suite total is registered by `recovery-quality-evals` and re-derived by its command.
+  - token: "^(60|100|5000|20000|1000000)$"
+    where: "docs/DEPLOYMENT.md"
+    reason: >-
+      Default settings of the database server, not measurements. test_deployment_table_matches_the_defaults compares the table with the code.
 sums:
   # Parts must add up to the total, so the three outcome counts and the collected
   # count cannot drift apart again (the README once printed 1185 for a 1191 total).
@@ -54,15 +61,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1308 passed"
-    match: ["1308 passed"]
+    value: "1309 passed"
+    match: ["1309 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1308 passed"
+    expect: "1309 passed"
     date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1351 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1352 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -88,12 +95,12 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1351"
-    match: ["1351"]
-    artifact: README.md
+    value: "1352"
+    match: ["1352"]
+    artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1351 tests collected"
+    expect: "1352 tests collected"
     date: "2026-12-23"
     status: verified
     scope: Published in the README Results table, dated 2026-12-23. Includes the 37 integration tests that skip without INTEGRATION=1.
@@ -123,7 +130,7 @@ claims:
     statement: External OTLP export verified against a hosted backend.
     value: "not been verified against a hosted backend"
     match: ["not been verified against a hosted backend"]
-    artifact: README.md
+    artifact: docs/LIMITS.md
     artifact_check: contains
     command: "python examples/observability/verify_otlp.py --check --query-url <deployed-jaeger-url>"
     executes: false

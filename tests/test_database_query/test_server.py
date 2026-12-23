@@ -591,3 +591,18 @@ class TestRunSqlRateLimit:
             db_server.main()
         assert exit_info.value.code == 2
         assert "MCP_DB_MAX_CALLS_PER_MINUTE" in capsys.readouterr().err
+
+
+def test_deployment_table_matches_the_defaults():
+    """docs/DEPLOYMENT.md lists every MCP_DB_* setting that main() reads, with its default."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    table = re.findall(
+        r"^\| `(MCP_DB_\w+)` \| (\d+) \|", (root / "docs/DEPLOYMENT.md").read_text(), re.M
+    )
+    source = Path(db_server.__file__).read_text()
+    code = re.findall(r'_positive_env\("(MCP_DB_\w+)", ([\d_]+)\)', source)
+    assert len(code) == 5
+    assert dict(table) == {name: value.replace("_", "") for name, value in code}

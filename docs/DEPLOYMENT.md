@@ -5,6 +5,21 @@ notes extend this file. The behavior below is the one exercised by
 `tests/test_gateway/test_http_config_security.py` and recorded in
 [ADR-0008](adr/ADR-0008-transport-auth.md).
 
+## Try the gateway locally
+
+For a server reachable over HTTP, `mcp-toolkit-gateway` serves the MCP streamable HTTP transport and verifies the bearer token at the transport, so tokens stay out of tool arguments ([ADR-0008](adr/ADR-0008-transport-auth.md), bind and credential rules in [DEPLOYMENT.md](DEPLOYMENT.md)). Local demo with an HS256 secret:
+
+```bash
+export MCP_JWT_SECRET=local-demo-secret-change-me-32-bytes-min
+uv run mcp-toolkit-gateway & sleep 3                            # listens on 127.0.0.1:8000/mcp
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/mcp   # 401: no bearer
+uv run mcp-toolkit-gateway --print-demo-token orders:read       # five-minute token for an MCP client
+```
+
+With that token in an `Authorization: Bearer` header, an MCP `initialize` request returns 200 (checked locally on 2026-11-17).
+
+CI installs the built wheel, boots the gateway, asserts the 401, then runs [`examples/gateway_client.py`](../examples/gateway_client.py), an MCP SDK streamable-HTTP client, against it and diffs its output with the committed [`gateway-transcript.txt`](assets/gateway-transcript.txt) on every run ([`ci.yml`](../.github/workflows/ci.yml)). The transcript is the 200 path: a session is issued, both tools are listed, `get_order` returns `order 42: shipped`, and `cancel_order` is refused with `Forbidden: scope orders:write required` because the token carries only `orders:read`. Production use takes `MCP_JWKS_URI`, `MCP_ISSUER` and `MCP_RESOURCE_URL` from your identity provider; the demo secret path is for local testing only.
+
 ## HTTP bind
 
 `MCP_HOST` defaults to `127.0.0.1`. `MCP_PORT` defaults to `8000`.

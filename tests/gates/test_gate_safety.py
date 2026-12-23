@@ -257,7 +257,9 @@ class TestAdversarialCorpus:
         sidecar, docs/assets/terminal-demo.txt, written by the same run as the PNG.
         """
         root = Path(__file__).resolve().parents[2]
-        readme = (root / "README.md").read_text()
+        # The headline counts are in the README; the case ids are in docs/LIMITS.md.
+        readme = (root / "README.md").read_text() + (root / "docs/LIMITS.md").read_text()
+        readme += (root / "docs/EVIDENCE.md").read_text()
         total, gaps = len(_CORPUS), len(KNOWN_GAPS)
         for phrase in (
             f"{total}-case adversarial corpus",
