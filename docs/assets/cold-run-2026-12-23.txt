@@ -1,0 +1,15 @@
+$ uv run python scripts/cold_run.py --local
+commit 68cd8e5 from this checkout
+2026-12-23, macOS-27.0-arm64-arm-64bit-Mach-O, Python 3.13.11
+empty folder, empty uv cache
+
+   0.1 s  git clone https://github.com/ChunkyTortoise/mcp-server-toolkit.git && cd mcp-server-toolkit
+  29.8 s  uv sync --frozen
+  23.1 s  uv run python examples/database_query_usage.py
+  31.9 s  uv run pytest -q
+
+  53.1 s  to the refused DELETE
+  84.9 s  including the full test suite
+
+is_error=True: Error executing tool run_sql: Query refused: only one read-only statement is allowed
+1320 passed, 37 skipped, 6 xfailed, 1 warning in 30.84s

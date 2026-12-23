@@ -31,6 +31,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - `EnhancedMCP.traced_tool`: one span per call with the hashed HTTP subject, no caching or rate limiting.
 - README rewritten around a refused `DELETE`, under 900 words. The decisions, failures and limits moved to `docs/LIMITS.md`, and the parts, tests and full results to `docs/EVIDENCE.md`. The claims check scans both.
 - `examples/database_query_usage.py --serve` runs the in-memory database server over stdio for any MCP client. `docs/EVIDENCE.md` shows it refusing a `DELETE` in MCP Inspector.
+- `scripts/cold_run.py` runs the README's own commands in an empty folder with an empty uv cache and times them.
 - CI `integration` job boots the database server on HTTP against the `mcp_reader` role with an in-process RSA JWKS (`tests/test_database_http.py`).
 - `examples/observability/verify_otlp.py`: end-to-end OTLP verification: a probe span through the real OTLP exporter plus a backend query check, writing a dated JSON artifact (header values never recorded). Hosted deploy-and-verify steps live in the observability README; the claims ledger registers `otlp-hosted-verification` as historical until a hosted run is captured.
 - `docs/RELEASING.md`: the release checklist: Trusted Publishing setup, pre-publish gates, the `v0.4.0` tag-timing caveat, and the documentation truth flip that must land the day a version publishes.
@@ -46,6 +47,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- A tool that returns text starting with `Error` is now recorded as a failed call (`tool.outcome=error`, `tool.success=false`). Before, the span said `ok`, while `cached_tool` already treated the same text as a failure.
 - Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited.
 - A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. Decorate the original function instead.
 - `cached_tool` no longer caches a result that starts with `Error`. Before, `query_cheap` stored `Error: No cheap providers available.` for 300 s, so an identical call after providers recovered still returned the error. The routing eval pinned as `cheap-xfail-01` is now the passing case `cheap-recovery-01` (29/29), and `TestQueryCheapErrorsNotCached` covers it.

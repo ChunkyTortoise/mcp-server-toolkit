@@ -284,3 +284,29 @@ async def test_a_positional_credential_is_checked_on_a_direct_call():
     assert await refund("42", mint()) == "refunded 42"
     with pytest.raises(Unauthorized):
         await refund("42", "forged")
+
+
+@pytest.mark.parametrize("decorator", ["guarded", "traced", "cached", "rate_limited", "auth"])
+async def test_an_error_string_is_recorded_as_a_failed_call(decorator):
+    """cached_tool already treats "Error..." text as a failure; the span must agree."""
+    mcp = EnhancedMCP("spans")
+    auth = JWTAuth(secret=SECRET)
+    decorate = {
+        "guarded": mcp.guarded_tool(auth=auth, scope="orders:write"),
+        "traced": mcp.traced_tool(),
+        "cached": mcp.cached_tool(),
+        "rate_limited": mcp.rate_limited_tool(),
+        "auth": mcp.auth_tool(auth, required_scope="orders:write"),
+    }[decorator]
+
+    @decorate
+    async def refund(order_id: str, token: str = "") -> str:
+        return "Error: payment provider is down" if order_id == "bad" else "refunded"
+
+    client = MCPTestClient(mcp)
+    assert (await call(client, mint(), "bad"))[1].startswith("Error: payment")
+    await call(client, mint(), "good")
+    failed, worked = mcp.telemetry.spans
+    assert (failed.attributes["tool.outcome"], failed.attributes["tool.success"]) == ("error", False)
+    assert failed.status == "error"
+    assert (worked.attributes["tool.outcome"], worked.attributes["tool.success"]) == ("ok", True)
