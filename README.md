@@ -27,12 +27,12 @@ Install from this checkout. The package on PyPI is an old preview without this c
 
 ## What it checks
 
-| Check | What it refuses | Proof |
-|---|---|---|
-| Token | Missing, forged or expired tokens, and tokens for another server | [`test_transport_auth.py`](tests/test_gateway/test_transport_auth.py), [`test_gate_security.py`](tests/gates/test_gate_security.py) |
-| Scope | A valid token without the permission this tool needs | [`test_guarded_tool.py`](tests/test_framework/test_guarded_tool.py) |
-| Call rate | Calls over the limit, counted for each verified caller | [`test_guarded_tool.py`](tests/test_framework/test_guarded_tool.py) |
-| SQL | Anything but one plain read, including a write inside a CTE | [`test_sql_safety.py`](tests/test_database_query/test_sql_safety.py) |
+| Check | What it refuses |
+|---|---|
+| Token | Missing, forged or expired tokens, and tokens for another server ([HTTP tests](tests/test_gateway/test_transport_auth.py), [auth tests](tests/gates/test_gate_security.py)) |
+| Scope | A valid token without the permission this tool needs ([tests](tests/test_framework/test_guarded_tool.py)) |
+| Call rate | Calls over the limit, counted for each verified caller ([tests](tests/test_framework/test_guarded_tool.py)) |
+| SQL | Anything but one plain read, including a write inside a CTE ([tests](tests/test_database_query/test_sql_safety.py)) |
 
 The first three work on any tool. The SQL check belongs to the included database server.
 
@@ -62,7 +62,8 @@ async def get_order(order_id: str, token: str = "") -> str:
 
 async def main():
     client = MCPTestClient(mcp)  # in-process MCP dispatch, no transport
-    token = jwt.encode({"sub": "agent-1", "scope": "orders:read", "exp": 4102444800}, SECRET, algorithm="HS256")
+    claims = {"sub": "agent-1", "scope": "orders:read", "exp": 4102444800}
+    token = jwt.encode(claims, SECRET, algorithm="HS256")
     print(await client.call_tool("get_order", {"order_id": "42", "token": token}))
     try:
         await client.call_tool("get_order", {"order_id": "42", "token": "forged"})
@@ -80,13 +81,15 @@ Over HTTP the server verifies the token itself, so it never passes through the m
 
 | What | Result | Date | Command |
 |---|---|---|---|
-| Test suite | **1309 passed**, **37 skipped** (need Postgres or Redis; CI runs them), **6 xfailed** (known gaps) | 2026-12-23 | `uv run pytest -q` |
-| Attack cases against the token and scope checks | **40 of 45 cases** match the expected outcome; **5 known gaps** | 2026-11-20 | `uv run pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q` |
-| Line coverage | **90%** (CI fails under **80%**) | 2026-12-23 | `uv run pytest -q --cov=mcp_toolkit` |
-| Behavior checks with stub providers: model routing, cache, agent bridge, rate limits | **29/29** | 2026-12-05 | `uv run python evals/run_evals.py` |
-| Smoke checks for routing, cost, tokens and cache | **10/10** | 2026-12-04 | `uv run python evals/quality/runner.py` |
+| Test suite | **1309 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 | `uv run pytest -q` |
+| Attack cases, token and scope | **40 of 45 cases**, **5 known gaps** | 2026-11-20 | `uv run pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q` |
+| Line coverage | **90%**, CI floor **80%** | 2026-12-23 | `uv run pytest -q --cov=mcp_toolkit` |
+| Behavior checks | **29/29** | 2026-12-05 | `uv run python evals/run_evals.py` |
+| Smoke checks | **10/10** | 2026-12-04 | `uv run python evals/quality/runner.py` |
 
-No model is called in any of these. Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [All results and how they are tested](docs/EVIDENCE.md).
+The skipped tests need Postgres or Redis, and CI runs them. An xfailed test pins a known gap. The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
+
+Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [All results and how they are tested](docs/EVIDENCE.md).
 
 ## Limits
 
