@@ -228,11 +228,19 @@ def _load_sqlglot() -> Any:
 def _refuse_unicode_identifiers(sql: str, dialect: str) -> None:
     """Raise ValueError if sql has a U&"..." identifier outside strings and comments.
 
-    sqlglot reads one as the column U, the operator & and a quoted name with its
-    escapes intact. With no space between them, that is one identifier to Postgres.
+    Older sqlglot reads one as the column U, the operator & and a quoted name with
+    its escapes intact. With no space between them, that is one identifier to
+    Postgres. Newer sqlglot (seen in 30.40) decodes it into one identifier token that
+    starts at the U. Both are refused, so the verdict does not depend on the version.
     """
     with _quiet_sqlglot():
         tokens = _load_sqlglot().tokenize(sql, read=dialect)
+    for token in tokens:
+        if (
+            token.token_type.name == "IDENTIFIER"
+            and sql[token.start : token.start + 2].upper() == "U&"
+        ):
+            _reject("a Unicode-escaped identifier")
     for u, amp, name in zip(tokens, tokens[1:], tokens[2:]):
         if (
             u.token_type.name == "VAR"
