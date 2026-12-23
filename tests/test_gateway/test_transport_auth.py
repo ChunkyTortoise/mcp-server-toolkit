@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from mcp_toolkit.framework.auth import _hash_id
+from mcp_toolkit.framework.auth import JWTAuth, _hash_id
 from mcp_toolkit.framework.http_auth import require_scope
 from mcp_toolkit.gateway import create_server
 from mcp_toolkit.gateway.app import HTTP_OPTIONS
@@ -32,6 +32,7 @@ GATEWAY = [sys.executable, "-m", "mcp_toolkit.gateway"]
 ISSUER = "http://127.0.0.1:9000"
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 PROTOCOL = "2025-11-25"
+LOCAL_SECRET = secrets.token_hex(32)
 
 
 def free_port():
@@ -254,6 +255,13 @@ async def counted_server(**http_options):
         calls["cached"] += 1
         return f"report {report_id} for writers"
 
+    @server.guarded_tool(
+        auth=JWTAuth(secret=LOCAL_SECRET), scope="orders:write", max_calls=2, window_seconds=60
+    )
+    async def guarded_refund(order_id: str, token: str = "") -> str:
+        calls["guarded"] = calls.get("guarded", 0) + 1
+        return f"refunded {order_id}"
+
     app = server.streamable_http_app(**{**HTTP_OPTIONS, **http_options})
     async with server.session_manager.run():
         async with httpx.AsyncClient(
@@ -380,6 +388,33 @@ async def test_http_rate_limit_uses_verified_subject_and_spans_hash_it(json_resp
         assert "other@example.test" not in serialized
         assert bearer not in serialized
         assert "forged-" not in serialized
+
+
+async def test_guarded_tool_uses_the_http_identity_and_ignores_a_token_argument():
+    async with counted_server(json_response=True) as server:
+        # Valid for the tool's own auth, with the scope the HTTP caller lacks.
+        argument = jwt.encode(
+            {"sub": "admin", "scope": "orders:write", "exp": time.time() + 300},
+            LOCAL_SECRET,
+            algorithm="HS256",
+        )
+
+        async def refund(bearer, token):
+            session = await initialize(server, bearer)
+            arguments = {"order_id": "1", "token": token}
+            response = await call_named_tool(server, bearer, session, "guarded_refund", arguments)
+            result = rpc_result(response, True)
+            return result["isError"], result["content"][0]["text"]
+
+        refused, message = await refund(mint(server), argument)
+        assert refused and "Forbidden" in message
+        assert "guarded" not in server["calls"]
+
+        writer = mint(server, scope="orders:read orders:write")
+        assert [(await refund(writer, "forged"))[0] for _ in range(3)] == [False, False, True]
+        other = mint(server, scope="orders:read orders:write", sub="other@example.test")
+        assert (await refund(other, ""))[0] is False
+        assert server["calls"]["guarded"] == 3
 
 
 def test_cli_missing_key_source_exits_clearly():

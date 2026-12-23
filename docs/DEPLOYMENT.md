@@ -24,6 +24,20 @@ the user access token cannot be the client of this process. Only the
 Authorization bearer is identity. `X-Forwarded-User` and
 `X-Forwarded-Access-Token` are not.
 
+## Database server limits
+
+`mcp-toolkit-db` over streamable HTTP reads these. Each must be a positive integer.
+
+| Variable | Default | Limits |
+|---|---|---|
+| `MCP_DB_MAX_CALLS_PER_MINUTE` | 60 | `run_sql` calls per verified caller, counted in each process |
+| `MCP_DB_STATEMENT_TIMEOUT_MS` | 5000 | time Postgres spends on one statement |
+| `MCP_DB_MAX_ROWS` | 100 | rows returned |
+| `MCP_DB_MAX_RESULT_BYTES` | 1000000 | bytes read from the database |
+| `MCP_DB_MAX_OUTPUT_CHARS` | 20000 | characters returned |
+
+The call limit applies to HTTP only. The others also apply to stdio.
+
 ## Credentials
 
 The SDK verifies the inbound bearer and retains it in request/session context.

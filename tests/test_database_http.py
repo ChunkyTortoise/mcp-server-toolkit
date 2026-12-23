@@ -312,6 +312,14 @@ async def test_explain_returns_the_plan(jwks):
     assert text.startswith("| QUERY PLAN |") and "items" in text
 
 
+async def test_rate_limit_applies_per_caller_over_http(jwks):
+    async with session(jwks) as (server, s, _):
+        for _ in range(60):
+            assert await s.call("run_sql", sql="SELECT 1 AS one") == (False, "| one |\n| --- |\n| 1 |")
+        is_error, text = await s.call("run_sql", sql="SELECT 1 AS one")
+        assert is_error and "Rate limited" in text
+
+
 async def test_unicode_escaped_function_cannot_end_another_session(jwks):
     """Postgres reads U&"pg_terminate\\005fbackend" as the denied function's name."""
     import asyncpg

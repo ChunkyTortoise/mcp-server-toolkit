@@ -376,6 +376,7 @@ class TestMainHappyPaths:
         "MCP_DB_MAX_OUTPUT_CHARS",
         "MCP_DB_STATEMENT_TIMEOUT_MS",
         "MCP_DB_MAX_RESULT_BYTES",
+        "MCP_DB_MAX_CALLS_PER_MINUTE",
     )
 
     @pytest.fixture
@@ -488,3 +489,105 @@ class TestSqlCheckingUnavailable:
         result = await configured_server.call_tool_result(tool, {"question": "how many users"})
         assert result.is_error
         assert "SQL checking is unavailable" in result.content[0].text
+
+
+class _OneRow:
+    """A database client that answers every query with one row."""
+
+    def __init__(self):
+        self.queries = 0
+
+    async def fetch(self, query, /):
+        return []
+
+    async def fetch_bounded(self, query, max_rows, /):
+        self.queries += 1
+        return [{"one": 1}], False
+
+
+class TestRunSqlRateLimit:
+    """``run_sql`` is limited per verified caller over HTTP, and unlimited on stdio."""
+
+    async def test_http_callers_are_limited_separately(self):
+        import secrets
+        import time
+
+        import httpx
+        import jwt
+
+        from mcp_toolkit.framework.http_auth import resolve_http_server_settings
+        from mcp_toolkit.gateway.app import http_options
+
+        secret = secrets.token_hex(32)
+        issuer, resource = "https://idp.example", "http://127.0.0.1:8000/mcp"
+        http = resolve_http_server_settings({"MCP_ISSUER": issuer, "MCP_RESOURCE_URL": resource})
+        settings = db_server.DatabaseServerSettings(
+            http=http, jwt_secret=secret, max_calls_per_minute=2
+        )
+        db = _OneRow()
+        app = db_server.create_server(settings, db).streamable_http_app(**http_options(http))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8000"
+            ) as client:
+
+                async def refusals(subject: str, calls: int) -> list[bool]:
+                    claims = {
+                        "sub": subject,
+                        "iss": issuer,
+                        "aud": resource,
+                        "exp": time.time() + 300,
+                        "scope": "db:read",
+                    }
+                    headers = {
+                        "Accept": "application/json, text/event-stream",
+                        "Authorization": "Bearer " + jwt.encode(claims, secret, algorithm="HS256"),
+                    }
+
+                    async def rpc(method, params, **extra):
+                        body = {"jsonrpc": "2.0", "method": method, "params": params, **extra}
+                        return await client.post("/mcp", headers=headers, json=body)
+
+                    opened = await rpc(
+                        "initialize",
+                        {
+                            "protocolVersion": "2025-11-25",
+                            "capabilities": {},
+                            "clientInfo": {"name": "t", "version": "1"},
+                        },
+                        id=0,
+                    )
+                    headers["mcp-session-id"] = opened.headers["mcp-session-id"]
+                    headers["mcp-protocol-version"] = "2025-11-25"
+                    await rpc("notifications/initialized", {})
+                    results = []
+                    for i in range(calls):
+                        arguments = {"name": "run_sql", "arguments": {"sql": "SELECT 1 AS one"}}
+                        answer = await rpc("tools/call", arguments, id=i + 1)
+                        results.append(answer.json()["result"]["isError"])
+                    return results
+
+                assert await refusals("a@example.test", 3) == [False, False, True]
+                assert await refusals("b@example.test", 1) == [False]
+        assert db.queries == 3, "the refused call reached the database"
+
+    async def test_stdio_is_unlimited(self):
+        db = _OneRow()
+        server = db_server.create_server(db_server.DatabaseServerSettings(max_calls_per_minute=1), db)
+        for _ in range(5):
+            assert "| 1 |" in await MCPTestClient(server).call_tool("run_sql", {"sql": "SELECT 1"})
+
+    def test_the_default_is_60_and_must_be_positive(self):
+        assert db_server.DatabaseServerSettings().max_calls_per_minute == 60
+        with pytest.raises(ValueError, match="max_calls_per_minute"):
+            db_server.DatabaseServerSettings(max_calls_per_minute=0)
+
+    @pytest.mark.parametrize("value", ["0", "-1", "many"])
+    def test_a_bad_setting_exits_with_its_name(self, monkeypatch, capsys, value):
+        monkeypatch.setattr("sys.argv", ["mcp-toolkit-db"])
+        monkeypatch.setenv("MCP_DB_MAX_CALLS_PER_MINUTE", value)
+        with pytest.raises(SystemExit) as exit_info:
+            db_server.main()
+        assert exit_info.value.code == 2
+        assert "MCP_DB_MAX_CALLS_PER_MINUTE" in capsys.readouterr().err

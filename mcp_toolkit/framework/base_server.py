@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import logging
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from mcp.server.mcpserver import MCPServer
 
-from mcp_toolkit.framework.auth import _audit, _hash_id
+from mcp_toolkit.framework.auth import (
+    APIKeyAuth,
+    JWTAuth,
+    _audit,
+    _hash_id,
+    _refusal_reason,
+)
 from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
-from mcp_toolkit.framework.errors import Forbidden, RateLimited
+from mcp_toolkit.framework.errors import Forbidden, RateLimited, Unauthorized
 from mcp_toolkit.framework.http_auth import get_request_access_token
 from mcp_toolkit.framework.rate_limiter import RateLimiter
 from mcp_toolkit.framework.telemetry import TelemetryProvider, annotate_call
@@ -23,6 +31,58 @@ def _is_error_result(result: Any) -> bool:
     return isinstance(result, str) and result.startswith("Error")
 
 
+#: Tool arguments that may carry a credential, in the order they are read.
+_CREDENTIAL_ARGUMENTS = ("token", "api_key", "authorization")
+
+
+@dataclass(frozen=True)
+class _Caller:
+    """A verified caller: who issued the identity, what kind it is, and its scopes."""
+
+    issuer: str
+    kind: str  # "sub", "client", or "none" for a signed token that names nobody
+    id: str
+    scopes: tuple[str, ...] = ()
+
+    @classmethod
+    def from_http(cls) -> _Caller | None:
+        """The identity the HTTP transport verified for this request, if there is one."""
+        access = get_request_access_token()
+        if access is None:
+            return None
+        return cls(
+            issuer=str((access.claims or {}).get("iss", "")),
+            kind="sub" if access.subject else "client",
+            id=access.subject or access.client_id,
+            scopes=tuple(access.scopes),
+        )
+
+    @property
+    def rate_key(self) -> str:
+        """Bucket suffix that never contains the raw identity."""
+        return f"{_hash_id(self.issuer)}:{self.kind}:{_hash_id(self.id)}"
+
+
+async def _authenticate_argument(
+    auth: JWTAuth | APIKeyAuth | None, kwargs: dict[str, Any]
+) -> _Caller:
+    """Verify the credential in the tool arguments, or raise ``Unauthorized``."""
+    if auth is None:
+        raise Unauthorized("Unauthorized: this tool needs an authenticated HTTP request")
+    credential = next((kwargs[k] for k in _CREDENTIAL_ARGUMENTS if kwargs.get(k)), "")
+    result = await auth.authenticate(credential)
+    if not result.authenticated:
+        raise Unauthorized(f"Unauthorized: {_refusal_reason(result.error)}")
+    claims = result.metadata.get("payload") or {}
+    subject = claims.get("sub")
+    return _Caller(
+        issuer=str(claims.get("iss", "")),
+        kind="sub" if subject else "client" if result.client_id else "none",
+        id=str(subject or result.client_id or ""),
+        scopes=tuple(result.scopes),
+    )
+
+
 class EnhancedMCP(MCPServer):
     """Enhanced MCPServer with caching, rate limiting, and telemetry.
 
@@ -30,12 +90,24 @@ class EnhancedMCP(MCPServer):
     forward extra keyword arguments (name, title, description, annotations, icons,
     meta, structured_output) to ``MCPServer.tool``. Each decorated call records one
     span. Refusals raise ``ToolError`` subclasses, so clients receive ``isError``.
+
+    ``cache`` and ``rate_limiter`` default to this process's memory. Pass Redis-backed
+    ones to share them between processes that serve the same tools::
+
+        EnhancedMCP("orders", rate_limiter=RateLimiter(backend=RedisSlidingWindow(url)))
     """
 
-    def __init__(self, name: str, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        name: str,
+        *,
+        cache: CacheLayer | None = None,
+        rate_limiter: RateLimiter | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(name, **kwargs)
-        self._cache = CacheLayer(InMemoryCache())
-        self._rate_limiter = RateLimiter()
+        self._cache = cache if cache is not None else CacheLayer(InMemoryCache())
+        self._rate_limiter = rate_limiter if rate_limiter is not None else RateLimiter()
         self._telemetry = TelemetryProvider(name)
         self._setup_telemetry()
         self._setup_caching()
@@ -88,6 +160,93 @@ class EnhancedMCP(MCPServer):
                 "a repeated name would silently drop one guard; register each tool once."
             )
         return self.tool(**tool_kwargs)(wrapper)
+
+    def guarded_tool(
+        self,
+        *,
+        scope: str,
+        auth: JWTAuth | APIKeyAuth | None = None,
+        max_calls: int | None = None,
+        window_seconds: int = 60,
+        **tool_kwargs: Any,
+    ) -> Callable:
+        """Decorator that checks identity, then scope, then rate limit, then runs the tool.
+
+        A refusal at any step raises ``Unauthorized``, ``Forbidden`` or ``RateLimited``,
+        and the tool body does not run. Every call records one span with the outcome.
+
+        Usage::
+
+            @mcp.guarded_tool(auth=jwt_auth, scope="orders:write", max_calls=10)
+            async def refund(order_id: str, token: str = "") -> str:
+                ...
+
+        An identity verified by the HTTP transport always wins, and a credential passed
+        as an argument is then ignored. ``auth`` checks the ``token`` or ``api_key``
+        argument of a call that has no HTTP identity. Without ``auth``, such a call is
+        refused.
+
+        ``max_calls`` is the allowance per caller in ``window_seconds``; None means no
+        limit. A call refused for identity or scope does not spend it. The count is kept
+        per process unless the server was built with a Redis-backed ``rate_limiter``.
+        Signed tokens that name no subject or client share one allowance per issuer.
+        """
+        if not scope:
+            raise ValueError("guarded_tool needs a scope; use traced_tool for an open tool")
+        if max_calls is not None and max_calls < 1:
+            raise ValueError("max_calls must be at least 1, or None for no limit")
+        if window_seconds < 1:
+            raise ValueError("window_seconds must be at least 1")
+
+        def decorator(func: Callable) -> Callable:
+            tool_name = tool_kwargs.get("name") or func.__name__
+            if auth is not None and not set(_CREDENTIAL_ARGUMENTS) & set(
+                inspect.signature(func).parameters
+            ):
+                raise ValueError(
+                    f"Tool {tool_name!r} needs a token or api_key argument for auth to check"
+                )
+
+            @functools.wraps(func)
+            async def wrapper(*args: Any, **kwargs: Any) -> Any:
+                async with self._telemetry.tool_call(tool_name):
+                    caller = _Caller.from_http() or await _authenticate_argument(auth, kwargs)
+                    annotate_call(**{"mcp.subject": _hash_id(caller.id) if caller.id else ""})
+                    if scope not in caller.scopes:
+                        _audit(
+                            "scope.denied",
+                            tool=tool_name,
+                            client_id=caller.id or None,
+                            required_scope=scope,
+                        )
+                        raise Forbidden(f"Forbidden: scope {scope} required")
+                    if max_calls is not None:
+                        await self._spend_call(tool_name, caller, max_calls, window_seconds)
+                    return await func(*args, **kwargs)
+
+            wrapper.__wrapped__ = func  # type: ignore[attr-defined]
+            return self._register_tool(func, wrapper, tool_kwargs)
+
+        return decorator
+
+    async def _spend_call(
+        self, tool_name: str, caller: _Caller, max_calls: int, window_seconds: int
+    ) -> None:
+        """Count one call against ``caller``, or raise ``RateLimited``."""
+        allowed = await self._rate_limiter.check(
+            key=f"{self.name}:{tool_name}:{caller.rate_key}",
+            max_calls=max_calls,
+            window=window_seconds,
+        )
+        if not allowed:
+            _audit(
+                "rate_limit.rejected",
+                tool=tool_name,
+                caller_hash=_hash_id(caller.id),
+                max_calls=max_calls,
+                window_seconds=window_seconds,
+            )
+            raise RateLimited(f"Rate limited: retry after {window_seconds}s")
 
     def traced_tool(self, **tool_kwargs: Any) -> Callable:
         """Decorator that records one span per call, with the hashed HTTP subject.
@@ -180,13 +339,13 @@ class EnhancedMCP(MCPServer):
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 async with self._telemetry.tool_call(func.__name__):
-                    access = get_request_access_token()
-                    if access is not None:
-                        caller_id = access.subject or access.client_id
-                        annotate_call(**{"mcp.subject": _hash_id(caller_id)})
+                    verified = _Caller.from_http()
+                    if verified is not None:
+                        caller_id: Any = verified.id
+                        annotate_call(**{"mcp.subject": _hash_id(verified.id)})
                     else:
                         caller_id = (
-                            kwargs.get("caller_id")  # type: ignore[assignment]  # narrowed to str by the falsy check below
+                            kwargs.get("caller_id")
                             or kwargs.get("client_id")
                             or kwargs.get("user_id")
                         )
@@ -199,12 +358,8 @@ class EnhancedMCP(MCPServer):
                             func.__name__,
                         )
                     rate_key = f"{func.__name__}:{caller_id}"
-                    if access is not None:
-                        issuer = (access.claims or {}).get("iss", "")
-                        kind = "sub" if access.subject else "client"
-                        rate_key = (
-                            f"{func.__name__}:{_hash_id(str(issuer))}:{kind}:{_hash_id(caller_id)}"
-                        )
+                    if verified is not None:
+                        rate_key = f"{func.__name__}:{verified.rate_key}"
                     allowed = await self._rate_limiter.check(
                         key=rate_key,
                         max_calls=max_calls,
