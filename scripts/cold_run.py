@@ -79,6 +79,7 @@ def main() -> None:
         }
     with tempfile.TemporaryDirectory(prefix="cold-run-") as folder:
         env["UV_CACHE_DIR"] = str(Path(folder) / "uv-cache")
+        env["UV_NO_CONFIG"] = "1"  # this machine's own uv settings are not a new user's
         commands = on_branch(readme_commands((ROOT / "README.md").read_text()), args.branch)
         steps = run([*commands, "uv run pytest -q", "git log -1 --format=%h"], Path(folder), env)
     demo, suite, commit = steps[-3], steps[-2], steps[-1]
@@ -86,7 +87,7 @@ def main() -> None:
         sys.exit(f"the example did not refuse the query:\n{demo[2]}")
     print(f"commit {commit[2].strip()} from {'this checkout' if args.local else REPO}")
     print(f"{time.strftime('%Y-%m-%d')}, {platform.platform()}, Python {platform.python_version()}")
-    print("empty folder, empty uv cache\n")
+    print("empty folder, empty uv cache, no user uv settings\n")
     for command, seconds, _ in steps[:-1]:
         print(f"{seconds:6.1f} s  {command}")
     print(f"\n{sum(s[1] for s in steps[:-2]):6.1f} s  to the refused DELETE")

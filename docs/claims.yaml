@@ -350,16 +350,16 @@ claims:
   - id: cold-run
     headline: true
     statement: Time from an empty folder and an empty uv cache to the refused DELETE.
-    value: "53 seconds"
-    match: ["53 seconds", "85 seconds", "23 seconds"]
+    value: "32 seconds"
+    match: ["32 seconds", "65 seconds"]
     artifact: README.md
     artifact_check: contains
     command: "grep 'to the refused DELETE' docs/assets/cold-run-2026-12-23.txt"
-    expect: "53.1 s"
+    expect: "32.0 s"
     date: "2026-12-23"
     status: verified
     scope: >-
-      One run of scripts/cold_run.py --local on an Apple M4 at commit 68cd8e5, cloned from the local disk. The command reads the committed output; it does not repeat the run.
+      One run of scripts/cold_run.py --branch fix/second-review on an Apple M4 at commit 5b2cf8d, cloned from GitHub. The command reads the committed output; it does not repeat the run. Repeat it without --branch once the branch is on main.
   - id: server-count
     statement: Pre-built MCP servers shipped in the package.
     value: "5"
