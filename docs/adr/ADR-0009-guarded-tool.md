@@ -1,6 +1,6 @@
 # ADR-0009: One decorator for identity, scope and rate limit
 
-Status: Accepted
+Status: Proposed
 Date: 2026-12-23
 
 ## Problem
