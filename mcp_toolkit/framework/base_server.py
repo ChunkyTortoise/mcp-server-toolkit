@@ -32,6 +32,13 @@ def _is_error_result(result: Any) -> bool:
     return isinstance(result, str) and result.startswith("Error")
 
 
+def _recorded(result: Any) -> Any:
+    """Return ``result``, marking this call's span as failed when it reports an error."""
+    if _is_error_result(result):
+        annotate_call(**{"tool.outcome": "error"})
+    return result
+
+
 #: Tool arguments that may carry a credential, in the order they are read.
 _CREDENTIAL_ARGUMENTS = ("token", "api_key", "authorization")
 
@@ -229,7 +236,7 @@ class EnhancedMCP(MCPServer):
                         raise Forbidden(f"Forbidden: scope {scope} required")
                     if max_calls is not None:
                         await self._spend_call(tool_name, caller, max_calls, window_seconds)
-                    return await run_tool(func, args, kwargs)
+                    return _recorded(await run_tool(func, args, kwargs))
 
             wrapper.__wrapped__ = func  # type: ignore[attr-defined]
             return self._register_tool(func, wrapper, tool_kwargs)
@@ -272,7 +279,7 @@ class EnhancedMCP(MCPServer):
                         annotate_call(
                             **{"mcp.subject": _hash_id(access.subject or access.client_id)}
                         )
-                    return await run_tool(func, args, kwargs)
+                    return _recorded(await run_tool(func, args, kwargs))
 
             wrapper.__wrapped__ = func  # type: ignore[attr-defined]
             return self._register_tool(func, wrapper, tool_kwargs)
@@ -318,7 +325,7 @@ class EnhancedMCP(MCPServer):
                         call["cache_hit"] = True
                         return cached
                     call["cache_hit"] = False
-                    result = await run_tool(func, args, kwargs)
+                    result = _recorded(await run_tool(func, args, kwargs))
                     # Tools report failures as "Error..." strings. Caching one would
                     # replay a transient failure for the whole TTL after recovery.
                     if not _is_error_result(result):
@@ -385,7 +392,7 @@ class EnhancedMCP(MCPServer):
                             window_seconds=window_seconds,
                         )
                         raise RateLimited(f"Rate limited: retry after {window_seconds}s")
-                    return await run_tool(func, args, kwargs)
+                    return _recorded(await run_tool(func, args, kwargs))
 
             wrapper.__wrapped__ = func
             return self._register_tool(func, wrapper, tool_kwargs)
@@ -414,7 +421,7 @@ class EnhancedMCP(MCPServer):
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 async with self._telemetry.tool_call(func.__name__):
-                    return await guarded(*args, **kwargs)
+                    return _recorded(await guarded(*args, **kwargs))
 
             wrapper.__wrapped__ = func
             return self._register_tool(func, wrapper, tool_kwargs)
