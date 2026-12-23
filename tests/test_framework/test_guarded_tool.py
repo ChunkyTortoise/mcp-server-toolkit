@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 import jwt
@@ -10,6 +11,7 @@ import pytest
 
 from mcp_toolkit import APIKeyAuth, EnhancedMCP, JWTAuth, MCPTestClient
 from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
+from mcp_toolkit.framework.errors import Unauthorized
 from mcp_toolkit.framework.rate_limiter import RateLimiter
 
 SECRET = "guarded-tool-test-secret-32-bytes-or-more"
@@ -196,3 +198,89 @@ class TestMistakesFailAtRegistration:
             @mcp.rate_limited_tool()
             @mcp.guarded_tool(scope="s")
             async def twice(order_id: str) -> str: ...
+
+
+def test_a_decorated_function_cannot_be_registered_again_under_another_name():
+    """Stacking would leave the inner registration callable without the outer guard."""
+    mcp = EnhancedMCP("stacked")
+
+    @mcp.traced_tool(name="public")
+    async def read_order(order_id: str) -> str:
+        return order_id
+
+    with pytest.raises(ValueError, match="already registered"):
+        mcp.guarded_tool(scope="orders:read", name="private")(read_order)
+
+
+async def test_one_plain_function_can_be_registered_under_two_names():
+    mcp = EnhancedMCP("twice")
+
+    async def read_order(order_id: str) -> str:
+        return order_id
+
+    mcp.traced_tool(name="first")(read_order)
+    mcp.traced_tool(name="second")(read_order)
+    assert await MCPTestClient(mcp).call_tool("second", {"order_id": "42"}) == "42"
+
+
+@pytest.mark.parametrize("decorator", ["guarded", "traced", "cached", "rate_limited", "auth"])
+async def test_a_function_without_async_runs_once_off_the_event_loop(decorator):
+    mcp = EnhancedMCP("sync")
+    auth = JWTAuth(secret=SECRET)
+    decorate = {
+        "guarded": mcp.guarded_tool(auth=auth, scope="orders:write", max_calls=1),
+        "traced": mcp.traced_tool(),
+        "cached": mcp.cached_tool(),
+        "rate_limited": mcp.rate_limited_tool(max_calls=1),
+        "auth": mcp.auth_tool(auth, required_scope="orders:write"),
+    }[decorator]
+    threads: list[int] = []
+
+    @decorate
+    def refund(order_id: str, token: str = "") -> str:
+        threads.append(threading.get_ident())
+        return f"refunded {order_id}"
+
+    assert await call(MCPTestClient(mcp), mint()) == (False, "refunded 42")
+    assert len(threads) == 1 and threads[0] != threading.get_ident()
+
+
+async def test_a_local_caller_argument_cannot_spend_a_guarded_allowance():
+    """rate_limited_tool keys on an argument the caller picks; guarded keys live apart."""
+    limiter = RateLimiter()
+    mcp = EnhancedMCP("orders", rate_limiter=limiter)
+    keys: list[str] = []
+    check = limiter.check
+
+    async def recording_check(key: str, max_calls: int, window: int) -> bool:
+        keys.append(key)
+        return await check(key=key, max_calls=max_calls, window=window)
+
+    limiter.check = recording_check  # type: ignore[method-assign]
+
+    @mcp.guarded_tool(auth=JWTAuth(secret=SECRET), scope="orders:write", max_calls=1)
+    async def refund(order_id: str, token: str = "") -> str:
+        return f"refunded {order_id}"
+
+    @mcp.rate_limited_tool(max_calls=5, name="list_orders")
+    async def orders(caller_id: str = "") -> str:
+        return "listed"
+
+    client = MCPTestClient(mcp)
+    assert await call(client, mint("victim")) == (False, "refunded 42")
+    await limiter.reset_all()
+    for prefix in ("orders:", "guarded:orders:", ""):
+        await client.call_tool("list_orders", {"caller_id": keys[0].removeprefix(prefix)})
+    assert await call(client, mint("victim")) == (False, "refunded 42")
+
+
+async def test_a_positional_credential_is_checked_on_a_direct_call():
+    mcp = EnhancedMCP("direct")
+
+    @mcp.guarded_tool(auth=JWTAuth(secret=SECRET), scope="orders:write")
+    async def refund(order_id: str, token: str = "") -> str:
+        return f"refunded {order_id}"
+
+    assert await refund("42", mint()) == "refunded 42"
+    with pytest.raises(Unauthorized):
+        await refund("42", "forged")

@@ -11,7 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_toolkit import EnhancedMCP, JWTAuth, MCPTestClient
 
 SECRET = "replace-with-a-32-byte-or-longer-secret"
-auth = JWTAuth(secret=SECRET)  # or JWTAuth(jwks_uri=..., audience=..., issuer=...) for RS256
+auth = JWTAuth(secret=SECRET)  # HS256; RS256 with jwks_uri=...
 mcp = EnhancedMCP("orders")
 
 

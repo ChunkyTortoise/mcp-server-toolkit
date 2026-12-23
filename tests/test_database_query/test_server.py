@@ -606,3 +606,10 @@ def test_deployment_table_matches_the_defaults():
     code = re.findall(r'_positive_env\("(MCP_DB_\w+)", ([\d_]+)\)', source)
     assert len(code) == 5
     assert dict(table) == {name: value.replace("_", "") for name, value in code}
+
+
+def test_new_settings_come_last_so_positional_callers_keep_working():
+    import dataclasses
+
+    names = [field.name for field in dataclasses.fields(DatabaseServerSettings)]
+    assert names[3:6] == ["http", "jwks_uri", "jwt_secret"]

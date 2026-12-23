@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It returns rows for a `SELECT`, then refuses the query in the picture. The full suite, `uv run pytest -q`, should end with `1310 passed, 37 skipped, 6 xfailed`.
+It returns rows for a `SELECT`, then refuses the query in the picture. The full suite, `uv run pytest -q`, should end with `1320 passed, 37 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -38,7 +38,7 @@ The first three work on any tool. The SQL check belongs to the included database
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/request-path-dark.png">
-  <img src="docs/assets/request-path-light.png" width="720" alt="Path of one call: the agent calls a tool, then the server checks the token, the scope and the SQL. A failed check ends the call with Unauthorized, Forbidden or Query refused. Only then does Postgres run the query, read-only and with a row cap.">
+  <img src="docs/assets/request-path-light.png" width="720" alt="Path of one call: the agent calls a tool, then the server checks the token, the scope, the call limit and the SQL. A failed check ends the call with Unauthorized, Forbidden, Rate limited or Query refused. Only then does Postgres run the query, read-only and with a row cap.">
 </picture>
 
 <sub>The database server over HTTP. A bad token gets HTTP 401 before any tool is reached.</sub>
@@ -53,7 +53,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_toolkit import EnhancedMCP, JWTAuth, MCPTestClient
 
 SECRET = "replace-with-a-32-byte-or-longer-secret"
-auth = JWTAuth(secret=SECRET)  # or JWTAuth(jwks_uri=..., audience=..., issuer=...) for RS256
+auth = JWTAuth(secret=SECRET)  # HS256; RS256 with jwks_uri=...
 mcp = EnhancedMCP("orders")
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
@@ -75,21 +75,21 @@ asyncio.run(main())
 
 The first call prints `order 42: shipped`. The forged one prints `Error executing tool get_order: Unauthorized: malformed token`. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
 
-Over HTTP the server verifies the token itself, so it never passes through the model. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally).
+This example passes the token as an argument, so the model can see it. Use that for local tools only. Over HTTP the server reads the token from the request header, and the tool needs no token argument. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally).
 
 ## Results
 
-| What | Result | Date | Command |
-|---|---|---|---|
-| Test suite | **1310 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 | `uv run pytest -q` |
-| Attack cases, token and scope | **40 of 45 cases**, **5 known gaps** | 2026-11-20 | `uv run pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q` |
-| Line coverage | **90%**, CI floor **80%** | 2026-12-23 | `uv run pytest -q --cov=mcp_toolkit` |
-| Behavior checks | **29/29** | 2026-12-05 | `uv run python evals/run_evals.py` |
-| Smoke checks | **10/10** | 2026-12-04 | `uv run python evals/quality/runner.py` |
+| What | Result | Date |
+|---|---|---|
+| Test suite | **1320 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
+| Attack and control cases that end as expected | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
+| Line coverage | **90%**, CI floor **80%** | 2026-12-23 |
+| Behavior checks | **29/29** | 2026-12-23 |
+| Smoke checks | **10/10** | 2026-12-04 |
 
-The skipped tests need Postgres or Redis, and CI runs them. An xfailed test pins a known gap. The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
+The skipped tests need Postgres or Redis, and CI runs them. Five xfailed tests are the known gaps in the attack cases. The sixth is a token rule [still to be decided](docs/LIMITS.md#limits). The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
 
-Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [All results and how they are tested](docs/EVIDENCE.md).
+Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 
 ## Limits
 
@@ -108,6 +108,6 @@ Each number is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 
 ## Also included
 
-Caching, OpenTelemetry traces, cost tracking, and servers for web pages, files, email and more. Some use mock data by default. See [examples](examples/README.md) and [contributing](CONTRIBUTING.md).
+Caching for local tools, OpenTelemetry traces, cost tracking, and servers for web pages, files, email and more. Some use mock data by default. See [examples](examples/README.md) and [contributing](CONTRIBUTING.md).
 
 Built by [Cayman Roden](https://github.com/ChunkyTortoise). MIT license.

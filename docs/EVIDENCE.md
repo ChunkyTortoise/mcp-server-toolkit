@@ -23,7 +23,7 @@ The same call from its command line returns `"isError": true` with that text (ne
 ```bash
 npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name run_sql \
   --tool-arg "sql=WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d" \
-  -- uv run python examples/database_query_usage.py --serve
+  -- uv run --frozen python examples/database_query_usage.py --serve
 ```
 
 ## How it's evaluated
@@ -64,10 +64,10 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
-| Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-11-20 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1310 passed**, **37 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1353** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
+| Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-12-23 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
+| Test suite | **1320 passed**, **37 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1363** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
 | Line coverage of `mcp_toolkit` | **90%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](../tests/) | 2026-12-23 | none | CI floor in [`ci.yml`](../.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
-| Behavior checks with stub providers: multi-LLM routing, cache, A2A, rate limits | **29/29** | 29 | [`evals/`](../evals/) | 2026-12-05 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
+| Behavior checks with stub providers: multi-LLM routing, cache, A2A, rate limits | **29/29** | 29 | [`evals/`](../evals/) | 2026-12-23 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](../evals/quality/) | 2026-12-04 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
 | In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](../benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |
 

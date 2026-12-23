@@ -61,15 +61,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1310 passed"
-    match: ["1310 passed"]
+    value: "1320 passed"
+    match: ["1320 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1310 passed"
+    expect: "1320 passed"
     date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1353 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1363 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -95,12 +95,12 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1353"
-    match: ["1353"]
+    value: "1363"
+    match: ["1363"]
     artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1353 tests collected"
+    expect: "1363 tests collected"
     date: "2026-12-23"
     status: verified
     scope: Published in the README Results table, dated 2026-12-23. Includes the 37 integration tests that skip without INTEGRATION=1.
@@ -298,7 +298,7 @@ claims:
     artifact: evals/golden_set.jsonl
     command: "python evals/run_evals.py"
     expect: "29/29"
-    date: "2026-12-04"
+    date: "2026-12-23"
     status: verified
     scope: >-
       Deterministic, no API key. Routing cases call the production query_cheap and query_best tools through MCPTestClient with stub providers. The 10-case quality suite is separate (nightly).
@@ -343,7 +343,7 @@ claims:
     artifact_check: contains
     command: "python -m pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q | tail -1"
     expect: "40 passed"
-    date: "2026-11-20"
+    date: "2026-12-23"
     status: verified
     scope: >-
       Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient). The 5 known gaps are strict xfails: inj-01, inj-02, inj-03, inj-05 (no content filter) and inj-26 (corpus expects a future-iat token to pass; PyJWT rejects it). inj-41 and inj-43 match since the 2026-11-20 scope-parsing fixes; inj-13 was relabelled blocked by the same fix. Placeholder token names (inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test. Cases marked not blocked only show the gate does not block them.

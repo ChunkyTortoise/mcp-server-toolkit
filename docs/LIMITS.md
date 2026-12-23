@@ -2,7 +2,9 @@
 
 Moved here from the README. The four limits most likely to affect you are repeated on the front page.
 
-**Decisions** (one ADR each):
+## Decisions
+
+One ADR each.
 
 | ADR | Decision | Cost or trade-off |
 |---|---|---|
@@ -13,24 +15,24 @@ Moved here from the README. The four limits most likely to affect you are repeat
 | [ADR-0005](adr/ADR-0005-rate-limit-distribution.md) | Per-caller sliding window; `RedisSlidingWindow` for multi-process | Calls with no caller id share one `"default"` bucket (logged as a warning); Redis windows use wall clock, so clock skew shifts window edges |
 | [ADR-0006](adr/ADR-0006-oauth-2.1-resource-server.md) | JWT/JWKS with scopes, checked inside the tool call | The token is a tool argument and passes through the model context; fine for stdio, wrong for hosted servers |
 | [ADR-0007](adr/ADR-0007-mcp-a2a-boundary.md) | Boundary between MCP and A2A | The A2A side is an experimental in-process bridge that registers no HTTP routes; no interop test against an independent A2A client exists |
-| [ADR-0008](adr/ADR-0008-transport-auth.md) | Hosted servers verify the bearer at the HTTP transport (the gateway above) | No mTLS or network-trust mode; TLS termination is the deployer's job |
+| [ADR-0008](adr/ADR-0008-transport-auth.md) | Hosted servers verify the bearer at the HTTP transport ([try it](DEPLOYMENT.md#try-the-gateway-locally)) | No mTLS or network-trust mode; TLS termination is the deployer's job |
 | [ADR-0009](adr/ADR-0009-guarded-tool.md) (proposed) | `guarded_tool` fixes the order: identity, scope, rate limit, then the tool | Less flexible than composable middleware; the allowance is per process unless the limiter uses Redis |
 
-**Failures found and kept visible:**
+## Failures found and kept visible
 
 - 5 of the 45 corpus cases are strict xfails. inj-01, inj-02, inj-03 and inj-05 expect a block, but the gate has no content filter: injection text in an argument does not stop a caller who holds the required scope. inj-26 is a wrong label: it expects a token with a future `iat` to pass, but PyJWT rejects it. The labels were left as written and the test pins each gap.
 - The corpus originally had only structure checks; no case was sent to a tool. The current test dispatches every case through the real `JWTAuth` and `requires_scope` gate and mints a real token for cases that name a token property (inj-08 expired, inj-11 read-only, inj-21 RS256, inj-26 future `iat`).
 - An outside adversarial review of the gate (cases inj-31 to inj-45, added 2026-11-17) found no bypass and five minor behaviors. Four are fixed with tests: non-string credentials now get a refusal and an audit line ([`test_auth_credential_types.py`](../tests/test_framework/test_auth_credential_types.py)); the `aud` warning now says PyJWT refuses tokens that carry `aud` when none is configured; scope strings split on U+0020 only, as RFC 6749 section 3.3 defines; and the first claim present among `scope`, `scp` and `permissions` wins, so an empty `scope` grants nothing (inj-41, inj-43 and inj-13 changed outcome with these fixes on 2026-11-20). The fifth is open: see the first item under Limits.
 - The README used to headline a 3.1x cache speedup from a 2026-04-25 run. Rerunning the same script on 2026-11-17 gave 2.0x to 2.2x, so the table shows the new run and [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md) keeps the old one as history.
 
-**Limits:**
+## Limits
 
 - One auth behavior is open and waiting on an owner decision. It needs a token the trusted issuer already signed and is pinned by a strict xfail test: `requires_scope` accepts a signed token that has no `sub`, `client_id` or `azp`; the HTTP gateway refuses the same token ([`test_auth_gate_edges.py`](../tests/test_framework/test_auth_gate_edges.py)).
 - The gate has no content filter. Injection text in a tool argument does not stop a caller who holds the required scope (corpus cases inj-01, inj-02, inj-03 and inj-05, four of the 5 known gaps).
 - The corpus tests the auth and scope gate only. `expected_blocked: false` cases show the gate does not block them; the defence for SQL, paths and LLM-level attacks lives in the layers named in each case's `note`. No model is in the loop, so there is no attack-success rate against a live agent.
 - The test count includes Postgres and Redis integration tests that skip unless `INTEGRATION=1` and a database or Redis URL are set. CI runs them in the `integration` and `redis` jobs, which fail on any skip, so a local `pytest -q` shows them as skipped while CI shows them passing.
 - This is a Python library. There is no hosted service or dashboard.
-- [GitHub tag v0.4.0](https://github.com/ChunkyTortoise/mcp-server-toolkit/releases/tag/v0.4.0) is a source snapshot of this version. The supported Quickstart installs a checkout of `main`; the PyPI preview does not include the current code.
+- [GitHub tag v0.4.0](https://github.com/ChunkyTortoise/mcp-server-toolkit/releases/tag/v0.4.0) is a source snapshot of this version. The README installs a checkout of `main`; the PyPI preview does not include the current code.
 - The architecture image (`docs/assets/architecture.svg`) is illustrative, not a captured trace.
 - Spans are recorded automatically by `guarded_tool`, `cached_tool`, `rate_limited_tool`, `auth_tool` and `traced_tool`. A plain `@mcp.tool()` call is not instrumented unless you call `telemetry.span()` yourself. Spans stay in memory unless you call `initialize(use_otel=True)` with an OTLP endpoint configured; external OTLP export has not been verified against a hosted backend ([verification script and hosted steps ready](../examples/observability/README.md#verify-an-otlp-deployment); the claims ledger carries the claim as `historical`). The span attribute for cache hits is `cache_hit`; a `cost_usd` attribute appears only when you record cost on the span.
 - `rate_limited_tool` falls back to one shared `"default"` bucket, with a warning log, when the call carries no `caller_id`, `client_id` or `user_id`. The default limiter is in-process, so separate server processes keep separate counters. [`RedisSlidingWindow`](../mcp_toolkit/framework/rate_limiter.py) ([ADR-0005](adr/ADR-0005-rate-limit-distribution.md)) is the opt-in Redis backend behind the `redis` extra: it raises on connectivity errors unless you pass `fallback_to_memory=True`, which silently returns to per-process limits. Its windows are scored by wall clock, so clock skew between instances shifts window edges. Redis cache fallback is opt-in too: `fallback_to_memory=False` is the default and a typed `_REDIS_TRANSIENT` exception signals a recoverable failure.

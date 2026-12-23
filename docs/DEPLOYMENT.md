@@ -7,7 +7,7 @@ notes extend this file. The behavior below is the one exercised by
 
 ## Try the gateway locally
 
-For a server reachable over HTTP, `mcp-toolkit-gateway` serves the MCP streamable HTTP transport and verifies the bearer token at the transport, so tokens stay out of tool arguments ([ADR-0008](adr/ADR-0008-transport-auth.md), bind and credential rules in [DEPLOYMENT.md](DEPLOYMENT.md)). Local demo with an HS256 secret:
+For a server reachable over HTTP, `mcp-toolkit-gateway` serves the MCP streamable HTTP transport and verifies the bearer token at the transport, so tokens stay out of tool arguments ([ADR-0008](adr/ADR-0008-transport-auth.md); bind and credential rules are [below](#http-bind)). Local demo with an HS256 secret:
 
 ```bash
 export MCP_JWT_SECRET=local-demo-secret-change-me-32-bytes-min

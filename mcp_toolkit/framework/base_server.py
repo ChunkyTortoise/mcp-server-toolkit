@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from mcp.server.mcpserver import MCPServer
 
+from mcp_toolkit.framework._invoke import run_tool
 from mcp_toolkit.framework.auth import (
     APIKeyAuth,
     JWTAuth,
@@ -33,6 +34,9 @@ def _is_error_result(result: Any) -> bool:
 
 #: Tool arguments that may carry a credential, in the order they are read.
 _CREDENTIAL_ARGUMENTS = ("token", "api_key", "authorization")
+
+#: Set on a function once a toolkit decorator has registered it. functools.wraps copies it.
+_REGISTERED = "__mcp_toolkit_registered__"
 
 
 @dataclass(frozen=True)
@@ -64,12 +68,12 @@ class _Caller:
 
 
 async def _authenticate_argument(
-    auth: JWTAuth | APIKeyAuth | None, kwargs: dict[str, Any]
+    auth: JWTAuth | APIKeyAuth | None, arguments: dict[str, Any]
 ) -> _Caller:
     """Verify the credential in the tool arguments, or raise ``Unauthorized``."""
     if auth is None:
         raise Unauthorized("Unauthorized: this tool needs an authenticated HTTP request")
-    credential = next((kwargs[k] for k in _CREDENTIAL_ARGUMENTS if kwargs.get(k)), "")
+    credential = next((arguments[k] for k in _CREDENTIAL_ARGUMENTS if arguments.get(k)), "")
     result = await auth.authenticate(credential)
     if not result.authenticated:
         raise Unauthorized(f"Unauthorized: {_refusal_reason(result.error)}")
@@ -148,17 +152,19 @@ class EnhancedMCP(MCPServer):
     def _register_tool(
         self, func: Callable, wrapper: Callable, tool_kwargs: dict[str, Any]
     ) -> Callable:
-        """Register ``wrapper`` with MCPServer, refusing a name that is already taken.
+        """Register ``wrapper`` with MCPServer, refusing a name or function already taken.
 
-        MCPServer keeps the first registration and drops later ones with only a log
-        warning, so stacking two toolkit decorators would lose the outer guard.
+        MCPServer keeps the first registration of a name and drops later ones with only
+        a log warning, so stacking two toolkit decorators would lose the outer guard.
+        Under two names, the inner tool would stay callable without the outer guard.
         """
         name = tool_kwargs.get("name") or func.__name__
-        if self._tool_manager.get_tool(name) is not None:
+        if hasattr(func, _REGISTERED) or self._tool_manager.get_tool(name) is not None:
             raise ValueError(
                 f"Tool {name!r} is already registered. Stacked toolkit decorators or "
                 "a repeated name would silently drop one guard; register each tool once."
             )
+        setattr(wrapper, _REGISTERED, True)
         return self.tool(**tool_kwargs)(wrapper)
 
     def guarded_tool(
@@ -200,9 +206,8 @@ class EnhancedMCP(MCPServer):
 
         def decorator(func: Callable) -> Callable:
             tool_name = tool_kwargs.get("name") or func.__name__
-            if auth is not None and not set(_CREDENTIAL_ARGUMENTS) & set(
-                inspect.signature(func).parameters
-            ):
+            signature = inspect.signature(func)
+            if auth is not None and not set(_CREDENTIAL_ARGUMENTS) & set(signature.parameters):
                 raise ValueError(
                     f"Tool {tool_name!r} needs a token or api_key argument for auth to check"
                 )
@@ -210,7 +215,9 @@ class EnhancedMCP(MCPServer):
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 async with self._telemetry.tool_call(tool_name):
-                    caller = _Caller.from_http() or await _authenticate_argument(auth, kwargs)
+                    caller = _Caller.from_http() or await _authenticate_argument(
+                        auth, signature.bind_partial(*args, **kwargs).arguments
+                    )
                     annotate_call(**{"mcp.subject": _hash_id(caller.id) if caller.id else ""})
                     if scope not in caller.scopes:
                         _audit(
@@ -222,7 +229,7 @@ class EnhancedMCP(MCPServer):
                         raise Forbidden(f"Forbidden: scope {scope} required")
                     if max_calls is not None:
                         await self._spend_call(tool_name, caller, max_calls, window_seconds)
-                    return await func(*args, **kwargs)
+                    return await run_tool(func, args, kwargs)
 
             wrapper.__wrapped__ = func  # type: ignore[attr-defined]
             return self._register_tool(func, wrapper, tool_kwargs)
@@ -233,8 +240,10 @@ class EnhancedMCP(MCPServer):
         self, tool_name: str, caller: _Caller, max_calls: int, window_seconds: int
     ) -> None:
         """Count one call against ``caller``, or raise ``RateLimited``."""
+        # rate_limited_tool keys start with a function name and can end in text the caller
+        # picks. No function name contains "/", so those keys never reach this bucket.
         allowed = await self._rate_limiter.check(
-            key=f"{self.name}:{tool_name}:{caller.rate_key}",
+            key=f"guarded/{self.name}:{tool_name}:{caller.rate_key}",
             max_calls=max_calls,
             window=window_seconds,
         )
@@ -263,7 +272,7 @@ class EnhancedMCP(MCPServer):
                         annotate_call(
                             **{"mcp.subject": _hash_id(access.subject or access.client_id)}
                         )
-                    return await func(*args, **kwargs)
+                    return await run_tool(func, args, kwargs)
 
             wrapper.__wrapped__ = func  # type: ignore[attr-defined]
             return self._register_tool(func, wrapper, tool_kwargs)
@@ -309,7 +318,7 @@ class EnhancedMCP(MCPServer):
                         call["cache_hit"] = True
                         return cached
                     call["cache_hit"] = False
-                    result = await func(*args, **kwargs)
+                    result = await run_tool(func, args, kwargs)
                     # Tools report failures as "Error..." strings. Caching one would
                     # replay a transient failure for the whole TTL after recovery.
                     if not _is_error_result(result):
@@ -376,7 +385,7 @@ class EnhancedMCP(MCPServer):
                             window_seconds=window_seconds,
                         )
                         raise RateLimited(f"Rate limited: retry after {window_seconds}s")
-                    return await func(*args, **kwargs)
+                    return await run_tool(func, args, kwargs)
 
             wrapper.__wrapped__ = func
             return self._register_tool(func, wrapper, tool_kwargs)
