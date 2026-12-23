@@ -9,11 +9,11 @@ A Python library that checks an AI agent's tool call before it runs: who is aski
   <img src="docs/assets/hero-light.png" width="720" alt="A query with a DELETE hidden in a CTE is sent to a read-only tool. The server replies: Query refused: only one read-only statement is allowed.">
 </picture>
 
-<sub>Real output from an in-memory demo. Run it below.</sub>
+<sub>A real reply, from the demo below.</sub>
 
 ## Try it
 
-Needs [uv](https://docs.astral.sh/uv/) and Python 3.11.5+. No API key, no database.
+Needs [uv](https://docs.astral.sh/uv/) and Python 3.11.5+. No API key and no database: the demo uses an in-memory SQLite table.
 
 ```bash
 git clone https://github.com/ChunkyTortoise/mcp-server-toolkit.git && cd mcp-server-toolkit
@@ -21,7 +21,26 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It returns rows for a `SELECT`, then refuses the query in the picture. Starting from an empty folder and an empty uv cache, that took [53 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1332 passed, 37 skipped, 6 xfailed`.
+It prints one allowed query, the refused one, and proof that nothing was deleted:
+
+```text
+> SELECT id, name FROM items
+| id | name |
+| --- | --- |
+| 1 | alpha |
+| 2 | beta |
+| 3 | gamma |
+
+> WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d
+isError: Error executing tool run_sql: Query refused: only one read-only statement is allowed
+
+> SELECT count(*) AS items_left FROM items
+| items_left |
+| --- |
+| 3 |
+```
+
+Starting from an empty folder and an empty uv cache, that took [53 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1422 passed, 37 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -81,20 +100,20 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1332 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
-| Attack and control cases that end as expected | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
+| Test suite | **1422 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 |
+| Token and scope cases where the answer matches the label | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
 | Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
 | Behavior checks | **29/29** | 2026-12-23 |
-| Smoke checks | **10/10** | 2026-12-04 |
+| Smoke checks | **10/10** | 2026-12-06 |
 
-The skipped tests need Postgres or Redis, and CI runs them. Five xfailed tests are the known gaps in the attack cases. The sixth is a token rule [still to be decided](docs/LIMITS.md#limits). The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
+The skipped tests need Postgres or Redis, and CI runs them. Of the 5 known gaps, four are text attacks that a token check cannot see, and one is a wrong label. The sixth xfailed test is a token rule [still to be decided](docs/LIMITS.md#limits). The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
 
 Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 
 ## Limits
 
 - **The SQL check is one layer.** Also connect with a read-only Postgres role. The role is what holds if a query gets past the check.
-- **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope. That is four of the 5 known gaps.
+- **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
 - **Nothing here measures a live model.** There is no attack success rate against a real agent.
 - **Rate limits are per process** unless you pass a Redis-backed limiter.
 

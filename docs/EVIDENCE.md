@@ -14,7 +14,7 @@ Each decorator registers the function as an MCP tool and runs its check before y
 
 ## The same refusal in MCP Inspector
 
-[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is the protocol project's own client. This is its 2.19.0 web page, connected over stdio to the in-memory example, on 2026-12-23.
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is the protocol project's own client. This is its 2.19.0 web page, connected over stdio to the database example, on 2026-12-23.
 
 <img src="assets/inspector-refusal.png" width="960" alt="MCP Inspector connected to the database-query server. The run_sql tool is marked read-only. Its input is WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d. The result is a tool error: Query refused: only one read-only statement is allowed.">
 
@@ -38,7 +38,7 @@ npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name
 | **Security gate** | Forged signatures, expired tokens, wrong algorithm, missing token, insufficient scope, and a check that the tool body never runs on bad auth ([`test_gate_security.py`](../tests/gates/test_gate_security.py)) | Part of the test suite |
 | **SDK stdio round trip** | Starts two examples as child processes over MCP: the basic server returns a result, and the database server returns rows, then refuses the hidden `DELETE` ([`test_stdio_transport.py`](../tests/test_stdio_transport.py)) | Part of the test suite |
 | **Five gates** | Schema, security, semantic, scale and safety suites ([`tests/gates/`](../tests/gates/)) | Part of the test suite |
-| **Adversarial corpus** | Structure checks on the corpus ([`test_corpus.py`](../tests/adversarial/test_corpus.py)); every case dispatched through the real gate, outcome compared with `expected_blocked`, 5 known gaps pinned as strict xfail ([`test_gate_safety.py`](../tests/gates/test_gate_safety.py)) | Part of the test suite |
+| **Adversarial corpus** | Structure checks on the corpus ([`test_corpus.py`](../tests/adversarial/test_corpus.py)); every case dispatched through the real gate, outcome compared with `expected_blocked`, 5 known gaps pinned as strict xfail; every case again through `guarded_tool`, which must answer the same ([`test_gate_safety.py`](../tests/gates/test_gate_safety.py)) | Part of the test suite |
 | **Lint and types** | `ruff check mcp_toolkit tests` with a pinned rule set, then `pyright` on `mcp_toolkit` | Every CI run; a weekly [lint canary](../.github/workflows/lint-canary.yml) tries the newest ruff without blocking |
 | **Routing evals** | `python evals/run_evals.py`: multi-LLM routing cases run through the production `query_cheap` and `query_best` tools with stub providers (no API key), including a recovery-after-outage case | Every CI run |
 | **Wheel check** | Builds the wheel and sdist, installs the wheel into a clean venv, imports `EnhancedMCP`, boots the installed gateway and compares an SDK client transcript with the committed one | Every CI run |
@@ -68,11 +68,11 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 
 | Metric | Result | n | Dataset | Date | Model | Baseline | Reproduce |
 |---|---|---|---|---|---|---|---|
-| Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-12-23 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
-| Test suite | **1332 passed**, **37 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1375** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
+| Corpus cases where the token and scope gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-12-23 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
+| Test suite | **1422 passed**, **37 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1465** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
 | Line coverage of `mcp_toolkit` | **92%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](../tests/) | 2026-12-23 | none | CI floor in [`ci.yml`](../.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Behavior checks with stub providers: multi-LLM routing, cache, A2A, rate limits | **29/29** | 29 | [`evals/`](../evals/) | 2026-12-23 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
-| Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](../evals/quality/) | 2026-12-04 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
+| Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](../evals/quality/) | 2026-12-06 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |
 | In-memory cache P50 latency, hit vs miss, on a mock tool | **0.013 ms** hit vs **0.028 ms** miss (**2.1x**) | 500 iterations | [`benchmarks/run-2026-11-17.txt`](../benchmarks/run-2026-11-17.txt) | 2026-11-17 | none | cache miss | `uv run python benchmarks/bench_cache.py` |
 
 Python 3.13.11, macOS arm64 (Apple M4). The cache row measures decorator overhead around a tool that only awaits `asyncio.sleep(0)`, not tool work; repeat runs printed 2.0x to 2.2x. Each number is registered in [`docs/claims.yaml`](claims.yaml), and `python scripts/check_claims.py --check` fails CI when a README number has no entry. Scope and gaps: [Decisions, failures, limits](LIMITS.md).

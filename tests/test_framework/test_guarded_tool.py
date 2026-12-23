@@ -310,3 +310,33 @@ async def test_an_error_string_is_recorded_as_a_failed_call(decorator):
     assert (failed.attributes["tool.outcome"], failed.attributes["tool.success"]) == ("error", False)
     assert failed.status == "error"
     assert (worked.attributes["tool.outcome"], worked.attributes["tool.success"]) == ("ok", True)
+
+
+@pytest.mark.parametrize("decorator", ["traced_tool", "cached_tool", "rate_limited_tool"])
+async def test_tools_from_one_factory_are_told_apart_by_their_registered_name(decorator):
+    mcp = EnhancedMCP("factory")
+
+    def add(name: str, reply: str) -> None:
+        options = {"max_calls": 1} if decorator == "rate_limited_tool" else {}
+
+        @getattr(mcp, decorator)(name=name, **options)
+        async def tool(caller_id: str = "") -> str:
+            return reply
+
+    add("first", "one")
+    add("second", "two")
+    client = MCPTestClient(mcp)
+    assert await client.call_tool("first", {"caller_id": "a"}) == "one"
+    assert await client.call_tool("second", {"caller_id": "a"}) == "two"
+    assert [s.attributes["tool.name"] for s in mcp.telemetry.spans] == ["first", "second"]
+
+
+async def test_text_that_only_begins_with_the_letters_error_is_a_normal_result():
+    mcp = EnhancedMCP("words")
+
+    @mcp.traced_tool()
+    async def lint() -> str:
+        return "Errors found: 0"
+
+    await MCPTestClient(mcp).call_tool("lint", {})
+    assert mcp.telemetry.spans[0].attributes["tool.outcome"] == "ok"

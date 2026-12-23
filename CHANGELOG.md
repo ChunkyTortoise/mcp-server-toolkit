@@ -47,6 +47,10 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- The database server's character limit now covers the whole reply. The notice about a cut result, the SQL shown by `query_database` and the schema shown by `explain_query` used to come on top of it.
+- `traced_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name.
+- Only text that starts with the word `Error` counts as a failed call. `Errors found: 0` no longer does.
+- The database example runs its SQL on an in-memory SQLite table. It used to return the same three rows for any query.
 - Messages about a missing package now say how to install it from a checkout. They used to name `pip install mcp-server-toolkit[...]`, which installs the old 0.1.0 preview from PyPI.
 - A tool that returns text starting with `Error` is now recorded as a failed call (`tool.outcome=error`, `tool.success=false`). Before, the span said `ok`, while `cached_tool` already treated the same text as a failure.
 - Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited.

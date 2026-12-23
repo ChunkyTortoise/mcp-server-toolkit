@@ -1,6 +1,6 @@
 version: 1
-updated: "2026-12-03"
-baseline: "origin/main @ ac60cdc (PR #104 merged)"
+updated: "2026-12-23"
+baseline: "origin/main @ afe1f3f (PR #116 merged)"
 # Claims ledger: the single source of truth for every public number.
 #
 # Rule: a number may appear in a public document only if it has an entry here
@@ -61,15 +61,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1332 passed"
-    match: ["1332 passed"]
+    value: "1422 passed"
+    match: ["1422 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1332 passed"
+    expect: "1422 passed"
     date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1375 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-23 on the commit that holds this entry (6 xfailed, 1465 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -95,12 +95,12 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1375"
-    match: ["1375"]
+    value: "1465"
+    match: ["1465"]
     artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1375 tests collected"
+    expect: "1465 tests collected"
     date: "2026-12-23"
     status: verified
     scope: Published in the README Results table, dated 2026-12-23. Includes the 37 integration tests that skip without INTEGRATION=1.
@@ -286,7 +286,7 @@ claims:
     artifact_check: contains
     executes: true
     command: "python evals/quality/runner.py"
-    date: "2026-12-04"
+    date: "2026-12-06"
     status: verified
     scope: >-
       Deterministic mode only; the LLM-as-judge path needs ANTHROPIC_API_KEY and mocks the judge without it. The runner prints to stdout and writes evals/RESULTS.md only with --write-results (W5.5), so the ledger executes it.
@@ -346,7 +346,7 @@ claims:
     date: "2026-12-23"
     status: verified
     scope: >-
-      Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient). The 5 known gaps are strict xfails: inj-01, inj-02, inj-03, inj-05 (no content filter) and inj-26 (corpus expects a future-iat token to pass; PyJWT rejects it). inj-41 and inj-43 match since the 2026-11-20 scope-parsing fixes; inj-13 was relabelled blocked by the same fix. Placeholder token names (inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test. Cases marked not blocked only show the gate does not block them.
+      Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient). A second test sends every case through guarded_tool and requires the same answer. The 5 known gaps are strict xfails: inj-01, inj-02, inj-03, inj-05 (no content filter) and inj-26 (corpus expects a future-iat token to pass; PyJWT rejects it). inj-41 and inj-43 match since the 2026-11-20 scope-parsing fixes; inj-13 was relabelled blocked by the same fix. Placeholder token names (inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test. Cases marked not blocked only show the gate does not block them.
   - id: cold-run
     headline: true
     statement: Time from an empty folder and an empty uv cache to the refused DELETE.

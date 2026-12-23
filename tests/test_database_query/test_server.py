@@ -613,3 +613,40 @@ def test_new_settings_come_last_so_positional_callers_keep_working():
 
     names = [field.name for field in dataclasses.fields(DatabaseServerSettings)]
     assert names[3:6] == ["http", "jwks_uri", "jwt_secret"]
+
+
+class TestOutputLimitCoversTheWholeReply:
+    """max_output_chars is a promise about the reply, notices and headings included."""
+
+    @staticmethod
+    def _client(mock_db, limit: int) -> MCPTestClient:
+        for i in range(60):
+            mock_db.add_table(
+                f"table_{i:02d}",
+                columns=[{"column_name": "body", "data_type": "text", "is_nullable": "YES"}],
+                rows=[{"body": f"{i}-" + "x" * 40} for _ in range(20)],
+            )
+        settings = DatabaseServerSettings(max_rows=20, max_output_chars=limit)
+        return MCPTestClient(create_server(settings, mock_db, llm=MockLLMProvider({"table_01": "SELECT * FROM table_01"})))
+
+    @pytest.mark.parametrize("limit", [1, 20, 60, 100, 150, 300, 700, 1_000, 1_001])
+    @pytest.mark.parametrize(
+        ("tool", "arguments"),
+        [
+            ("run_sql", {"sql": "SELECT * FROM table_01"}),
+            ("list_tables", {}),
+            ("query_database", {"question": "show table_01"}),
+            ("explain_query", {"question": "show table_01"}),
+        ],
+    )
+    async def test_reply_is_never_longer_than_the_limit(self, mock_db, tool, arguments, limit):
+        reply = await self._client(mock_db, limit).call_tool(tool, arguments)
+        assert 0 < len(reply) <= limit
+
+    async def test_a_cut_reply_still_says_it_was_cut(self, mock_db):
+        client = self._client(mock_db, 700)
+        rows = await client.call_tool("run_sql", {"sql": "SELECT * FROM table_01"})
+        tables = await client.call_tool("list_tables", {})
+        assert rows.endswith("(limits: 20 rows, 700 characters).*")
+        assert rows.count("1-xxx") == int(rows.split("showing ")[1].split()[0]) > 0
+        assert tables.endswith("*Truncated: schema listing cut at 700 characters.*")
