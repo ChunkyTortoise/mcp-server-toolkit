@@ -350,16 +350,16 @@ claims:
   - id: cold-run
     headline: true
     statement: Time from an empty folder and an empty uv cache to the refused DELETE.
-    value: "32 seconds"
-    match: ["32 seconds", "65 seconds"]
+    value: "41.8 seconds"
+    match: ["41.8 seconds", "87.5 seconds", "32.0 seconds"]
     artifact: README.md
     artifact_check: contains
     command: "grep 'to the refused DELETE' docs/assets/cold-run-2026-12-23.txt"
-    expect: "32.0 s"
+    expect: "41.8 s"
     date: "2026-12-23"
     status: verified
     scope: >-
-      One run of scripts/cold_run.py --branch fix/second-review on an Apple M4 at commit 5b2cf8d, cloned from GitHub. The command reads the committed output; it does not repeat the run. Repeat it without --branch once the branch is on main.
+      One run of scripts/cold_run.py --branch fix/second-review on an Apple M4 at commit ec12160, cloned from GitHub. The 32.0 second run is the first version of the same file, at commit 7710804. The command reads the committed output; it does not repeat the run. Repeat it without --branch once the branch is on main.
   - id: server-count
     statement: Pre-built MCP servers shipped in the package.
     value: "5"
@@ -400,46 +400,6 @@ claims:
     date: "2026-10-24"
     status: verified
     scope: An upper bound for the child process handshake, not a measured latency.
-  - id: package-loc
-    statement: Lines of Python in the package.
-    value: "6994"
-    match: ["6994"]
-    artifact: mcp_toolkit/
-    command: "find mcp_toolkit -name '*.py' -not -path '*__pycache__*' | xargs cat | wc -l"
-    expect: "6994"
-    date: "2026-11-17"
-    status: inventory
-    scope: Includes blank lines and docstrings; not a complexity measure.
-  - id: package-files
-    statement: Python files in the package.
-    value: "57"
-    match: ["57"]
-    artifact: mcp_toolkit/
-    command: "find mcp_toolkit -name '*.py' -not -path '*__pycache__*' | wc -l"
-    expect: "57"
-    date: "2026-11-17"
-    status: inventory
-    scope: Includes package __init__.py files.
-  - id: test-loc
-    statement: Lines of Python under tests/.
-    value: "9194"
-    match: ["9194"]
-    artifact: tests/
-    command: "find tests -name '*.py' | xargs cat | wc -l"
-    expect: "9194"
-    date: "2026-11-17"
-    status: inventory
-    scope: Includes helpers, not only test_*.py files.
-  - id: test-files
-    statement: test_*.py files under tests/.
-    value: "58"
-    match: ["58"]
-    artifact: tests/
-    command: "find tests -name 'test_*.py' | wc -l"
-    expect: "58"
-    date: "2026-10-26"
-    status: inventory
-    scope: Excludes conftest.py and fixture helpers.
   - id: project-version
     statement: Version declared in the repository.
     value: "0.4.0"

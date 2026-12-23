@@ -28,7 +28,7 @@ npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name
 
 ## A cold run
 
-[`scripts/cold_run.py`](../scripts/cold_run.py) reads the commands from the README, runs them in an empty folder with an empty uv cache, and times them. [The run on 2026-12-23](assets/cold-run-2026-12-23.txt) cloned this branch from GitHub on an Apple M4. It took 32 seconds to the refused `DELETE` and 65 seconds with the full test suite.
+[`scripts/cold_run.py`](../scripts/cold_run.py) reads the commands from the README, runs them in an empty folder with an empty uv cache, and times them. [The run on 2026-12-23](assets/cold-run-2026-12-23.txt) cloned this branch from GitHub on an Apple M4. It took 41.8 seconds to the refused `DELETE` and 87.5 seconds with the full test suite. Most of that is downloading packages, so it varies: a run earlier that day took 32.0 seconds.
 
 ## How it's evaluated
 
@@ -49,17 +49,17 @@ npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name
 Run the same checks locally:
 
 ```bash
-pip install -e ".[all]" --group dev   # pytest, ruff, pinned pyright
-ruff check mcp_toolkit tests
-pyright mcp_toolkit
-pytest tests/ -q --cov=mcp_toolkit   # CI also enforces the coverage floor in Results
-python evals/run_evals.py
+uv sync --frozen                             # pytest, ruff, pinned pyright
+uv run ruff check mcp_toolkit tests
+uv run pyright mcp_toolkit
+uv run pytest tests/ -q --cov=mcp_toolkit    # CI also enforces the coverage floor in Results
+uv run python evals/run_evals.py
 
 # Postgres integration tests (need a real database)
-INTEGRATION=1 DATABASE_URL=postgres://... ADMIN_DATABASE_URL=postgres://... pytest tests/test_database_query/test_postgres_client.py tests/test_database_http.py
+INTEGRATION=1 DATABASE_URL=postgres://... ADMIN_DATABASE_URL=postgres://... uv run pytest tests/test_database_query/test_postgres_client.py tests/test_database_http.py
 
 # Redis integration tests (need a real Redis)
-INTEGRATION=1 REDIS_URL=redis://localhost:6379 pytest tests/test_framework/test_rate_limiter_redis.py
+INTEGRATION=1 REDIS_URL=redis://localhost:6379 uv run pytest tests/test_framework/test_rate_limiter_redis.py
 ```
 
 ## Full results

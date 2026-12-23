@@ -411,7 +411,9 @@ class EnhancedMCP(MCPServer):
 
         return decorator
 
-    def auth_tool(self, auth: Any, required_scope: str = "", **tool_kwargs: Any) -> Callable:
+    def auth_tool(
+        self, auth: JWTAuth | APIKeyAuth, required_scope: str = "", **tool_kwargs: Any
+    ) -> Callable:
         """Decorator for tools requiring authentication and optional scope.
 
         Combines ``@mcp.tool()`` with ``@requires_scope(auth, scope)``. The
