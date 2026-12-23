@@ -61,15 +61,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1309 passed"
-    match: ["1309 passed"]
+    value: "1310 passed"
+    match: ["1310 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1309 passed"
+    expect: "1310 passed"
     date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1352 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1353 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -95,12 +95,12 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1352"
-    match: ["1352"]
+    value: "1353"
+    match: ["1353"]
     artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1352 tests collected"
+    expect: "1353 tests collected"
     date: "2026-12-23"
     status: verified
     scope: Published in the README Results table, dated 2026-12-23. Includes the 37 integration tests that skip without INTEGRATION=1.

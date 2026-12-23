@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It returns rows for a `SELECT`, then refuses the query in the picture. The full suite, `uv run pytest -q`, should end with `1309 passed, 37 skipped, 6 xfailed`.
+It returns rows for a `SELECT`, then refuses the query in the picture. The full suite, `uv run pytest -q`, should end with `1310 passed, 37 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -81,7 +81,7 @@ Over HTTP the server verifies the token itself, so it never passes through the m
 
 | What | Result | Date | Command |
 |---|---|---|---|
-| Test suite | **1309 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 | `uv run pytest -q` |
+| Test suite | **1310 passed**, **37 skipped**, **6 xfailed** | 2026-12-23 | `uv run pytest -q` |
 | Attack cases, token and scope | **40 of 45 cases**, **5 known gaps** | 2026-11-20 | `uv run pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q` |
 | Line coverage | **90%**, CI floor **80%** | 2026-12-23 | `uv run pytest -q --cov=mcp_toolkit` |
 | Behavior checks | **29/29** | 2026-12-05 | `uv run python evals/run_evals.py` |

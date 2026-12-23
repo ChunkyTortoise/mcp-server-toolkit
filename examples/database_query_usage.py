@@ -2,9 +2,12 @@
 
 Uses a small in-memory client instead of Postgres so it runs anywhere. With a
 real database, pass PostgresClient(dsn=..., read_only=True) instead.
+
+With ``--serve`` it runs as a stdio server, so any MCP client can call the tools.
 """
 
 import asyncio
+import sys
 from typing import Any
 
 from mcp_toolkit.framework.testing import MCPTestClient
@@ -66,4 +69,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if "--serve" in sys.argv[1:]:
+        create_server(DatabaseServerSettings(max_rows=2), DemoClient()).run()
+    else:
+        asyncio.run(main())
