@@ -54,15 +54,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1238 passed"
-    match: ["1238 passed"]
+    value: "1240 passed"
+    match: ["1240 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1238 passed"
-    date: "2026-12-05"
+    expect: "1240 passed"
+    date: "2026-12-22"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-05 at origin/main fd06780 plus the query_cheap error-cache fix and the review-followup tests (6 xfailed, 1278 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-22 at origin/main 8c2a040 plus the rate-limiter expiry fix (6 xfailed, 1280 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -88,15 +88,15 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1278"
-    match: ["1278"]
+    value: "1280"
+    match: ["1280"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1278 tests collected"
-    date: "2026-12-05"
+    expect: "1280 tests collected"
+    date: "2026-12-22"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-03. Includes the 32 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-22. Includes the 32 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.

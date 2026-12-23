@@ -119,6 +119,7 @@ class TestRateLimiterScaleGate:
         for i in range(BURST):
             await limiter.check(f"burst-{i}", max_calls=100, window=60)
             assert limiter._memory.size <= 200
+            assert len(limiter._memory._expiry) <= 2 * 200 + 17
         assert limiter._memory.size == 200
 
     async def test_a_bucket_holds_at_most_limit_timestamps(self):
@@ -148,6 +149,24 @@ class TestRateLimiterScaleGate:
         window.record("fresh", limit=1, window_seconds=60)
         assert window.size == 2
         assert window.remaining("live", 1, 1000) == 0  # live caller kept its count
+
+    def test_an_expired_bucket_behind_a_live_one_is_dropped_first(self, monkeypatch):
+        clock = [500.0]
+        monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+        window = InMemorySlidingWindow(max_keys=2)
+        window.record("live", limit=1, window_seconds=1000)  # least recently used
+        window.record("expired", limit=1, window_seconds=1)
+        clock[0] += 2
+        window.record("fresh", limit=1, window_seconds=60)
+        assert set(window._buckets) == {"live", "fresh"}
+        assert not window.record("live", limit=1, window_seconds=1000)  # still over its limit
+
+    def test_expiry_index_stays_bounded_under_resets(self):
+        window = InMemorySlidingWindow(max_keys=10)
+        for _ in range(BURST):  # the table never fills, so nothing is evicted
+            window.record("same", limit=1, window_seconds=60)
+            window.reset("same")
+        assert len(window._expiry) <= 2 * 10 + 17
 
     def test_evicting_a_live_bucket_is_logged(self, caplog):
         window = InMemorySlidingWindow(max_keys=2)

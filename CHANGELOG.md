@@ -36,6 +36,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- `InMemorySlidingWindow`: when the table is full, every expired bucket is dropped before a live one is evicted. Before, the search stopped at the least recently used live bucket, so with mixed window lengths a caller still over its limit could be forgotten and allowed again.
 - `cached_tool` no longer caches a result that starts with `Error`. Before, `query_cheap` stored `Error: No cheap providers available.` for 300 s, so an identical call after providers recovered still returned the error. The routing eval pinned as `cheap-xfail-01` is now the passing case `cheap-recovery-01` (29/29), and `TestQueryCheapErrorsNotCached` covers it.
 
 ### Security
