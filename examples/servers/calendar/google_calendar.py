@@ -1,6 +1,6 @@
 """GoogleCalendarProvider — production Google Calendar client via REST API.
 
-Requires: pip install mcp-server-toolkit[gcal]
+Requires: uv pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
   google-api-python-client>=2.100
   google-auth-httplib2>=0.2
   google-auth-oauthlib>=1.2
@@ -42,7 +42,8 @@ class GoogleCalendarProvider:
                 from googleapiclient.discovery import build  # pyright: ignore[reportMissingImports]
             except ImportError as exc:
                 raise ImportError(
-                    "Install google-api-python-client: pip install mcp-server-toolkit[gcal]"
+                    "The Google client is not installed. Run: uv pip install "
+                    "google-api-python-client google-auth-httplib2 google-auth-oauthlib"
                 ) from exc
             self._service = build("calendar", "v3", credentials=self.credentials)
         return self._service

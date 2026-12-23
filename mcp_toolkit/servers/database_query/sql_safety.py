@@ -17,7 +17,7 @@ database role are what stop such a function, so also connect with a read-only ro
 PUBLIC on functions the role must not call). The Postgres integration tests in CI
 exercise both layers.
 
-Requires: pip install mcp-server-toolkit[database]
+Requires the ``database`` extra.
 """
 
 from __future__ import annotations
@@ -28,6 +28,8 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
+
+from mcp_toolkit.framework.errors import missing_extra
 
 # SQL statement types that are never allowed in read-only mode.
 _WRITE_STATEMENT_TYPES = {
@@ -219,9 +221,7 @@ def _load_sqlglot() -> Any:
     try:
         import sqlglot
     except ImportError as exc:
-        raise SQLCheckUnavailable(
-            "Install sqlglot: pip install mcp-server-toolkit[database]"
-        ) from exc
+        raise SQLCheckUnavailable(missing_extra("sqlglot", "database")) from exc
     return sqlglot
 
 

@@ -69,7 +69,8 @@ change together:
 - [ ] `docs/claims.yaml`: refresh `pypi-version` to `0.4.0` with its verification command and
       today's date.
 - [ ] `README.md`: replace the "PyPI package is an older 0.1.0 preview" notes (README Try it and
-      docs/LIMITS.md) with the plain `pip install mcp-server-toolkit` path.
+      docs/LIMITS.md, and the one message in `missing_extra()` in
+      `mcp_toolkit/framework/errors.py`) with the plain `pip install mcp-server-toolkit` path.
 - [ ] `.claude/CLAUDE.md` Deploy section.
 - [ ] `python scripts/check_claims.py --check` again.
 - [ ] Create the GitHub release object for `v0.4.0`.

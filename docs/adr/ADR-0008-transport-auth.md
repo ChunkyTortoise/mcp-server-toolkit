@@ -144,9 +144,18 @@ across replicas require a separate deployment design.
 ## Correction, 2026-11-20
 
 - `uv.lock` resolves `mcp` 2.3.0 (the 0.4.0 line requires `mcp>=2.3,<3`). The statements
-  above that name "SDK 1.29.1" describe the SDK when this ADR was written; they were not
-  rechecked against 2.x in this correction.
+  above that name "SDK 1.29.1" describe the SDK when this ADR was written.
 - "Rate-limit counters and sessions live in one process" is no longer the only option.
   `RedisSlidingWindow` in `mcp_toolkit/framework/rate_limiter.py` (opt-in, see
   [ADR-0005](ADR-0005-rate-limit-distribution.md)) shares rate-limit counters across
   processes. Sessions are still per process.
+
+## Correction, 2026-12-23
+
+Rechecked on `mcp` 2.3.0 with [test_transport_auth.py](../../tests/test_gateway/test_transport_auth.py):
+
+- Sessions are still stateful and still return `Mcp-Session-Id`. Another subject still gets
+  HTTP 404, and a request without a bearer still gets 401.
+- The stale context described above is gone. In 2.x each tool call runs in the context of the
+  HTTP request that carried it, so `get_request_access_token()` now reads the SDK's own auth
+  context. A test sends a different token later in the same session to pin this.

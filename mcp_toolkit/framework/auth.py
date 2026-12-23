@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from mcp_toolkit.framework._invoke import run_tool
-from mcp_toolkit.framework.errors import Forbidden, Unauthorized
+from mcp_toolkit.framework.errors import Forbidden, Unauthorized, missing_extra
 from mcp_toolkit.framework.telemetry import annotate_call
 
 audit_logger = logging.getLogger("mcp_toolkit.auth.audit")
@@ -211,8 +211,7 @@ class JWTAuth:
             logger.info("JWTAuth JWKS client initialised: %s", jwks_uri)
         except ImportError:
             raise ImportError(
-                "PyJWT[cryptography] is required for JWTAuth. "
-                "Install with: pip install 'mcp-server-toolkit[auth]'"
+                "JWTAuth needs PyJWT. " + missing_extra("PyJWT[cryptography]", "auth")
             ) from None
 
     async def authenticate(self, token: str) -> AuthResult:

@@ -1,6 +1,6 @@
 """PostgresClient - production asyncpg client with sqlglot read-only enforcement.
 
-Requires: pip install mcp-server-toolkit[database]
+Requires the ``database`` extra.
   asyncpg>=0.30
   sqlglot>=26
 

@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
-from mcp_toolkit.framework.errors import Forbidden, RateLimited, Unauthorized
+from mcp_toolkit.framework.errors import Forbidden, RateLimited, Unauthorized, missing_extra
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +105,7 @@ class TelemetryProvider:
             )
         except ImportError:
             logger.warning(
-                "opentelemetry-sdk not installed; OTel disabled. "
-                "Install with: pip install 'mcp-server-toolkit[telemetry]'"
+                "OpenTelemetry export is off. %s", missing_extra("opentelemetry-sdk", "telemetry")
             )
             return None
 
@@ -138,9 +137,8 @@ class TelemetryProvider:
                 logger.info("OTel OTLP exporter configured: %s", otlp_endpoint)
             except ImportError:
                 logger.warning(
-                    "opentelemetry-exporter-otlp-proto-http not installed; "
-                    "falling back to console exporter. "
-                    "Install with: pip install 'mcp-server-toolkit[telemetry]'"
+                    "Using the console exporter. %s",
+                    missing_extra("opentelemetry-exporter-otlp-proto-http", "telemetry"),
                 )
                 exporter = ConsoleSpanExporter(out=sys.stderr)  # type: ignore[assignment]  # console fallback shares the OTLP-typed name
         else:

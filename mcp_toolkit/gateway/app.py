@@ -18,6 +18,7 @@ from pydantic import AnyHttpUrl
 
 from mcp_toolkit.framework.auth import check_hs256_secret
 from mcp_toolkit.framework.base_server import EnhancedMCP
+from mcp_toolkit.framework.errors import missing_extra
 from mcp_toolkit.framework.http_auth import (
     HttpConfigError,
     HttpServerSettings,
@@ -125,7 +126,7 @@ def main() -> None:
     try:
         import jwt
     except ImportError:
-        parser.error("PyJWT is missing; install with: pip install 'mcp-server-toolkit[auth]'")
+        parser.error(missing_extra("PyJWT", "auth"))
     try:
         settings = resolve_http_server_settings(os.environ)
     except HttpConfigError as exc:
