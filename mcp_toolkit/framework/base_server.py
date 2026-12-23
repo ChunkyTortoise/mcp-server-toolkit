@@ -58,6 +58,21 @@ class EnhancedMCP(MCPServer):
     def telemetry(self) -> TelemetryProvider:
         return self._telemetry
 
+    def _cache_key(self, tool_name: str, args: tuple, kwargs: dict[str, Any]) -> str:
+        return f"{self.name}:{tool_name}:{CacheLayer.make_key(tool_name, args, kwargs)}"
+
+    def cache_key(self, tool_name: str, /, **arguments: Any) -> str:
+        """Key under which ``cached_tool`` stores one MCP call's result.
+
+        Use it to drop an entry after a write::
+
+            await mcp.cache.delete(mcp.cache_key("get_contact", contact_id="1"))
+
+        ``tool_name`` is the registered name. Pass every tool parameter, including
+        those left at their default: the server fills defaults in before the call.
+        """
+        return self._cache_key(tool_name, (), arguments)
+
     def _register_tool(
         self, func: Callable, wrapper: Callable, tool_kwargs: dict[str, Any]
     ) -> Callable:
@@ -102,7 +117,8 @@ class EnhancedMCP(MCPServer):
         Authenticated HTTP calls refuse: a cache hit would skip handler-level
         authorization and the shared local cache has no tenant boundary.
         Results that are "Error..." strings are returned but never cached.
-        Entries are keyed by server name, registered tool name and arguments.
+        Entries are keyed by server name, registered tool name and arguments;
+        :meth:`cache_key` returns the key, to delete an entry after a write.
 
         Usage:
             @mcp.cached_tool(ttl=600)
@@ -128,8 +144,7 @@ class EnhancedMCP(MCPServer):
                         raise Forbidden(
                             "Forbidden: cached_tool is unavailable for authenticated HTTP calls"
                         )
-                    digest = CacheLayer.make_key(tool_name, args, kwargs)
-                    cache_key = f"{self.name}:{tool_name}:{digest}"
+                    cache_key = self._cache_key(tool_name, args, kwargs)
                     cached = await self._cache.get(cache_key)
                     if cached is not None:
                         call["cache_hit"] = True

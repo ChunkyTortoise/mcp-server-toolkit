@@ -17,6 +17,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
 - `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
+- `cached_tool` entries have a new key format, so `CacheLayer.make_key(...)` alone no longer names one and deleting by it does nothing. Use the new `EnhancedMCP.cache_key(tool_name, **arguments)` with `cache.delete()`.
 
 ### Added
 

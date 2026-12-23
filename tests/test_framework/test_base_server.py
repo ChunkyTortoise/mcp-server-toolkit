@@ -102,6 +102,20 @@ class TestCachedTool:
         assert await first.call_tool("whoami", {}) == "one"
         assert await second.call_tool("whoami", {}) == "two"
 
+    async def test_cache_key_lets_a_write_invalidate_a_cached_read(self):
+        server, contacts = EnhancedMCP("crm"), {"1": "old"}
+
+        @server.cached_tool(name="get_contact")
+        async def read(contact_id: str, region: str = "eu") -> str:
+            return f"{contacts[contact_id]}:{region}"
+
+        client = MCPTestClient(server)
+        assert await client.call_tool("get_contact", {"contact_id": "1"}) == "old:eu"
+        contacts["1"] = "new"
+        assert await client.call_tool("get_contact", {"contact_id": "1"}) == "old:eu"
+        await server.cache.delete(server.cache_key("get_contact", contact_id="1", region="eu"))
+        assert await client.call_tool("get_contact", {"contact_id": "1"}) == "new:eu"
+
 
 class TestRateLimitedTool:
     @pytest.fixture

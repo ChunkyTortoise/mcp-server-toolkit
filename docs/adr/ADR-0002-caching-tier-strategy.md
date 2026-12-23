@@ -80,4 +80,5 @@ the record of the 2026-03-01 decision; where it differs from the code, the code 
 - The constructor argument is `RedisCache(redis_url=...)`, not `url=`.
 - `ttl=0` is not a bypass. `cached_tool` passes `ttl` straight to the backend and neither
   backend special-cases 0. `list_providers` is simply registered with `@mcp.tool()`, so it is
-  never cached. For invalidation, `CacheLayer.delete(key)` exists.
+  never cached. For invalidation, `CacheLayer.delete(key)` exists; since 2026-12-23 the key comes
+  from `EnhancedMCP.cache_key(tool_name, **arguments)`, which also carries the server name.

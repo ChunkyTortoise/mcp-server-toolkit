@@ -41,3 +41,26 @@ async def test_main_sets_httpx_logger_to_warning(monkeypatch, capsys):
     await module.main()
     assert logging.getLogger("httpx").level == logging.WARNING
     assert capsys.readouterr().out.splitlines() == ["No providers are configured."]
+
+
+async def test_main_reports_an_outage_and_keeps_going(monkeypatch, capsys):
+    from evals.routing_harness import stub_providers
+    from mcp_toolkit.servers.multi_llm import server
+
+    providers = stub_providers()
+    for provider in providers.values():
+        provider.fail = True
+    spec = importlib.util.spec_from_file_location("multi_llm_router_outage", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "build_providers", lambda: providers)
+    try:
+        await module.main()
+    finally:
+        server.configure(providers={})
+        await server.mcp.rate_limiter.reset_all()
+    out = capsys.readouterr().out
+    assert "No cheap providers available" in out
+    assert "No premium providers available" in out
+    assert "--- get_second_opinion ---" in out
