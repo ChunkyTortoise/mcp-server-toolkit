@@ -213,6 +213,7 @@ class TelemetryProvider:
         Yields a dict the body can add attributes to (``cache_hit``, or the hashed ``mcp.subject``
         via :func:`annotate_call`). ``tool.outcome`` is classified from the exception
         the tool raised, before FastMCP wraps it in a generic ToolError.
+        A call that returned normally can set it to ``error``, for a failure reported as text.
         """
         attrs: dict[str, Any] = {}
         reset = _call_attrs.set(attrs)
@@ -226,6 +227,8 @@ class TelemetryProvider:
         finally:
             _call_attrs.reset(reset)
             outcome = classify_outcome(error)
+            if error is None:
+                outcome = str(attrs.get("tool.outcome", outcome))
             self.record_tool_call(
                 tool_name,
                 (time.monotonic() - start) * 1000,
