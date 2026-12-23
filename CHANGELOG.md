@@ -30,6 +30,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - `EnhancedMCP.traced_tool`: one span per call with the hashed HTTP subject, no caching or rate limiting.
 - README rewritten around a refused `DELETE`, under 900 words. The decisions, failures and limits moved to `docs/LIMITS.md`, and the parts, tests and full results to `docs/EVIDENCE.md`. The claims check scans both.
 - `examples/database_query_usage.py --serve` runs the in-memory database server over stdio for any MCP client. `docs/EVIDENCE.md` shows it refusing a `DELETE` in MCP Inspector.
+- `scripts/cold_run.py` runs the README's own commands in an empty folder with an empty uv cache and times them.
 - CI `integration` job boots the database server on HTTP against the `mcp_reader` role with an in-process RSA JWKS (`tests/test_database_http.py`).
 - `examples/observability/verify_otlp.py`: end-to-end OTLP verification: a probe span through the real OTLP exporter plus a backend query check, writing a dated JSON artifact (header values never recorded). Hosted deploy-and-verify steps live in the observability README; the claims ledger registers `otlp-hosted-verification` as historical until a hosted run is captured.
 - `docs/RELEASING.md`: the release checklist: Trusted Publishing setup, pre-publish gates, the `v0.4.0` tag-timing caveat, and the documentation truth flip that must land the day a version publishes.
