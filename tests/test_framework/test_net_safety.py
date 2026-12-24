@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from mcp_toolkit.framework.net_safety import validate_global_url
+from mcp_toolkit.framework.net_safety import resolve_public_ip, validate_global_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -113,3 +113,41 @@ class TestNonGlobalAddresses:
         _stub_dns(monkeypatch, {"mcast.example": "ff02::1"})
         with pytest.raises(ValueError, match="private/restricted"):
             validate_global_url("http://mcast.example/")
+
+
+class TestRefusalBeforeAnyConnection:
+    """What the check refuses other than a private address, and what the error says."""
+
+    @pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://example.com/x", "gopher://x/"])
+    def test_other_schemes_are_refused(self, url):
+        with pytest.raises(ValueError, match="scheme not allowed"):
+            validate_global_url(url)
+        with pytest.raises(ValueError, match=f"scheme '{url.split(':')[0]}' not allowed"):
+            resolve_public_ip(url, detail=True)
+
+    def test_a_url_without_a_host_is_refused(self):
+        with pytest.raises(ValueError, match="no hostname"):
+            validate_global_url("http:///path")
+
+    def test_a_host_that_does_not_resolve_is_named_only_with_detail(self, monkeypatch):
+        def fail(*_args, **_kwargs):
+            raise socket.gaierror("no such host")
+
+        monkeypatch.setattr(socket, "getaddrinfo", fail)
+        with pytest.raises(ValueError) as public:
+            validate_global_url("http://internal-name.example/")
+        assert "internal-name" not in str(public.value)
+        with pytest.raises(ValueError, match="internal-name"):
+            resolve_public_ip("http://internal-name.example/", detail=True)
+
+    def test_an_empty_dns_answer_is_refused(self, monkeypatch):
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: [])
+        with pytest.raises(ValueError, match="No addresses"):
+            validate_global_url("http://empty.example/")
+
+    def test_one_private_address_in_a_mixed_answer_refuses_the_host(self, monkeypatch):
+        answers = [(2, 1, 6, "", ("8.8.8.8", 0)), (2, 1, 6, "", ("10.0.0.5", 0))]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: answers)
+        with pytest.raises(ValueError, match="private/restricted") as error:
+            validate_global_url("http://mixed.example/")
+        assert "10.0.0.5" not in str(error.value)

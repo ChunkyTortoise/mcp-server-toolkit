@@ -20,6 +20,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -75,7 +76,9 @@ class DatabaseServerSettings:
     """Limits and transport for one database_query server.
 
     ``http`` None means local (stdio or in-process) with no auth. With ``http`` set,
-    exactly one of ``jwks_uri`` and ``jwt_secret`` is required.
+    exactly one of ``jwks_uri`` and ``jwt_secret`` is required, and each verified caller
+    may call ``run_sql`` ``max_calls_per_minute`` times a minute in this process. The two
+    tools that call an ``llm`` have the same limit, each counted on its own.
     """
 
     max_rows: int = 100
@@ -84,9 +87,10 @@ class DatabaseServerSettings:
     http: HttpServerSettings | None = None
     jwks_uri: str | None = None
     jwt_secret: str | None = None
+    max_calls_per_minute: int = 60
 
     def __post_init__(self) -> None:
-        for name in ("max_rows", "max_output_chars", "max_cell_chars"):
+        for name in ("max_rows", "max_output_chars", "max_cell_chars", "max_calls_per_minute"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -220,7 +224,14 @@ def create_server(
             raise ToolError(_DB_ERROR_MESSAGES.get(name, "Query failed")) from None
         return _format_rows(rows, truncated, settings)
 
-    @server.traced_tool(title="Run read-only SQL", annotations=READ_ONLY)
+    # Over HTTP, every tool that runs caller SQL or calls the model has its own allowance.
+    limited_tool = (
+        server.traced_tool
+        if settings.http is None
+        else partial(server.guarded_tool, scope=READ_SCOPE, max_calls=settings.max_calls_per_minute)
+    )
+
+    @limited_tool(title="Run read-only SQL", annotations=READ_ONLY)
     async def run_sql(sql: str) -> str:
         """Run one read-only SQL statement and return the rows as a markdown table.
 
@@ -267,7 +278,7 @@ def create_server(
             raise ToolError("Generated SQL was refused by the read-only policy")
         return validated, schema
 
-    @server.traced_tool(title="Answer a question with SQL", annotations=READ_ONLY)
+    @limited_tool(title="Answer a question with SQL", annotations=READ_ONLY)
     async def query_database(question: str) -> str:
         """Convert a natural language question to read-only SQL and run it.
 
@@ -280,7 +291,7 @@ def create_server(
         table = await run_validated(sql)
         return f"**Query:**\n```sql\n{sql}\n```\n\n**Results:**\n{table}"
 
-    @server.traced_tool(title="Show SQL for a question", annotations=READ_ONLY)
+    @limited_tool(title="Show SQL for a question", annotations=READ_ONLY)
     async def explain_query(question: str) -> str:
         """Generate read-only SQL for a question and show it without running it.
 
@@ -320,6 +331,7 @@ def main() -> None:
     try:
         max_rows = _positive_env("MCP_DB_MAX_ROWS", 100)
         max_output_chars = _positive_env("MCP_DB_MAX_OUTPUT_CHARS", 20_000)
+        max_calls_per_minute = _positive_env("MCP_DB_MAX_CALLS_PER_MINUTE", 60)
         client_limits = {
             "statement_timeout_ms": _positive_env("MCP_DB_STATEMENT_TIMEOUT_MS", 5_000),
             "max_result_bytes": _positive_env("MCP_DB_MAX_RESULT_BYTES", 1_000_000),
@@ -350,6 +362,7 @@ def main() -> None:
     settings = DatabaseServerSettings(
         max_rows=max_rows,
         max_output_chars=max_output_chars,
+        max_calls_per_minute=max_calls_per_minute,
         http=http,
         jwks_uri=jwks_uri,
         jwt_secret=secret,

@@ -54,26 +54,26 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1517 passed"
-    match: ["1517 passed"]
+    value: "1594 passed"
+    match: ["1594 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1517 passed"
-    date: "2026-12-23"
+    expect: "1594 passed"
+    date: "2026-12-24"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 at origin/main afe1f3f plus the guard fixes (6 xfailed, 1560 collected). The 37 skipped tests are integration cases: 32 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 15 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-24 on origin/main with PR 124, plus this branch (6 xfailed, 1638 collected). The 38 skipped tests are integration cases: 33 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 16 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
-    value: "37 skipped"
-    match: ["37 skipped"]
+    value: "38 skipped"
+    match: ["38 skipped"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "37 skipped"
-    date: "2026-12-23"
+    expect: "38 skipped"
+    date: "2026-12-24"
     status: verified
-    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (17 client tests plus 15 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
+    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (17 client tests plus 16 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-suite-xfailed
     headline: true
     statement: Tests that fail as expected (strict xfail) in the same run.
@@ -82,33 +82,33 @@ claims:
     artifact: tests/
     command: "python -m pytest tests/ -q"
     expect: "6 xfailed"
-    date: "2026-12-23"
+    date: "2026-12-24"
     status: verified
     scope: The 5 corpus known gaps (strict xfail through KNOWN_GAPS in tests/gates/test_gate_safety.py) plus the subjectless-JWT case in tests/test_framework/test_auth_gate_edges.py.
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1560"
-    match: ["1560"]
+    value: "1638"
+    match: ["1638"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1560 tests collected"
-    date: "2026-12-23"
+    expect: "1638 tests collected"
+    date: "2026-12-24"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-23. Includes the 37 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-24. Includes the 38 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
-    value: "89%"
-    match: ["89%"]
+    value: "90%"
+    match: ["90%"]
     artifact: .github/workflows/ci.yml
     command: "python -m pytest tests/ -q --cov=mcp_toolkit --cov-fail-under=80"
-    expect: "Total coverage: 89."
-    date: "2026-12-04"
+    expect: "Total coverage: 90."
+    date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-05 printed a total in the 89.x band. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 89.x band, not the decimals. The floor is separate.
+      Local run on Python 3.13 on 2026-12-23 printed 90.24%. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 90.x band, not the decimals. The floor is separate.
   - id: coverage-ci-floor
     statement: Coverage floor that fails the CI test step.
     value: "80%"

@@ -1145,6 +1145,7 @@ name = "mcp-server-toolkit"
 version = "0.4.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "httpx" },
     { name = "mcp" },
     { name = "pydantic" },
@@ -1216,6 +1217,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.9" },
     { name = "asyncpg", marker = "extra == 'database'", specifier = ">=0.30" },
     { name = "beautifulsoup4", marker = "extra == 'web'", specifier = ">=4.12" },
     { name = "google-api-python-client", marker = "extra == 'gcal'", specifier = ">=2.100" },

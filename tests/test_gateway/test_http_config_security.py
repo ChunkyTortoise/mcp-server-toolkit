@@ -1,6 +1,7 @@
 """Deploy-mode bind rules and SDK Host/Origin transport security."""
 
 import os
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -510,3 +511,29 @@ def test_gateway_refuses_a_short_hs256_secret_before_serving(monkeypatch):
         assert result.returncode == 2
         assert "at least 32 bytes" in result.stderr
         assert "ci" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"host": " "}, "MCP_HOST"),
+        ({"port": True}, "MCP_PORT"),
+        ({"port": 65536}, "MCP_PORT"),
+        ({"deploy_mode": False}, "deploy_mode must match"),
+        ({"bind_public": False}, "MCP_BIND_PUBLIC=1"),
+        ({"transport_security": None}, "Host/Origin protection"),
+        ({"allowed_hosts": []}, "exact MCP_ALLOWED_HOSTS"),
+        ({"allowed_hosts": ["*.example"]}, "exact MCP_ALLOWED_HOSTS"),
+        ({"allowed_hosts": ["other.example"]}, "MCP_ALLOWED_HOSTS must match"),
+        ({"allowed_origins": ["https://other.example"]}, "MCP_ALLOWED_ORIGINS must match"),
+    ],
+)
+def test_each_unsafe_change_to_valid_public_settings_is_refused(change, message):
+    from dataclasses import replace
+
+    from mcp_toolkit.framework.http_auth import HttpConfigError
+
+    settings = _resolve(_public_env())
+    assert replace(settings) == settings, "the unchanged settings must be valid"
+    with pytest.raises(HttpConfigError, match=re.escape(message)):
+        replace(settings, **change)

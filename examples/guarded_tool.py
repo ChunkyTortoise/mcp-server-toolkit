@@ -15,7 +15,7 @@ auth = JWTAuth(secret=SECRET)  # or JWTAuth(jwks_uri=..., audience=..., issuer=.
 mcp = EnhancedMCP("orders")
 
 
-@mcp.auth_tool(auth, required_scope="orders:read")
+@mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
 async def get_order(order_id: str, token: str = "") -> str:
     return f"order {order_id}: shipped"
 
