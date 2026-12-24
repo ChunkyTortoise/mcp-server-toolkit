@@ -53,7 +53,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `query_database` and `explain_query`, which call a model, now have the same per-caller limit over HTTP as `run_sql`. Only servers built with an `llm` have these tools.
 - `MCP_DB_MAX_RESULT_BYTES` counts UTF-8 bytes. It used to count characters, so text outside ASCII could pass it by up to four times.
-- The database server's character limit now covers the whole reply. The notice about a cut result, the SQL shown by `query_database` and the schema shown by `explain_query` used to come on top of it.
+- The database server's character limit now covers the whole reply. The notice about a cut result, the SQL shown by `query_database` and the schema shown by `explain_query` used to come on top of it. `query_database` and `explain_query` show the generated SQL in full or fail with `ToolError`; `query_database` then runs nothing.
 - `traced_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name. The name is percent-encoded in rate-limit keys, so no two tools can share one.
 - Only text that starts with the word `Error` counts as a failed call. `Errors found: 0` no longer does.
 - The database example runs its SQL on an in-memory SQLite table. It used to return the same three rows for any query.

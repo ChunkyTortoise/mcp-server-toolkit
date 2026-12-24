@@ -60,6 +60,9 @@ _DB_ERROR_MESSAGES = {
 
 _CHECK_UNAVAILABLE = "SQL checking is unavailable, so no query was run"
 
+# Room kept after generated SQL, so that a notice about cut or missing results always fits.
+_NOTICE_CHARS = 100
+
 
 class DatabaseClient(Protocol):
     """What the server needs from a database client (PostgresClient implements it)."""
@@ -237,9 +240,8 @@ def create_server(
             name = type(exc).__name__
             logger.warning("database_query query failed: %s", name)
             raise ToolError(_DB_ERROR_MESSAGES.get(name, "Query failed")) from None
-        limit = settings.max_output_chars
-        table = _format_rows(rows, truncated, settings, max(limit - len(heading), 0))
-        return (heading + table)[:limit]
+        room = settings.max_output_chars - len(heading)
+        return heading + _format_rows(rows, truncated, settings, room)
 
     # Over HTTP, every tool that runs caller SQL or calls the model has its own allowance.
     limited_tool = (
@@ -288,6 +290,16 @@ def create_server(
             raise ToolError("Generated SQL was refused by the read-only policy")
         return validated, schema
 
+    def sql_heading(title: str, sql: str, next_title: str) -> str:
+        """The generated SQL in full, or ``ToolError``: cut SQL can lose a condition."""
+        heading = f"**{title}:**\n```sql\n{sql}\n```\n\n**{next_title}:**\n"
+        if len(heading) + _NOTICE_CHARS > settings.max_output_chars:
+            raise ToolError(
+                "The generated SQL is too long to show in full within "
+                f"{settings.max_output_chars} characters. Ask a narrower question."
+            )
+        return heading
+
     @limited_tool(title="Answer a question with SQL", annotations=READ_ONLY)
     async def query_database(question: str) -> str:
         """Convert a natural language question to read-only SQL and run it.
@@ -298,7 +310,7 @@ def create_server(
             question: Natural language question (e.g., "How many users signed up last week?")
         """
         sql, _ = await generate(question)
-        return await run_validated(sql, f"**Query:**\n```sql\n{sql}\n```\n\n**Results:**\n")
+        return await run_validated(sql, sql_heading("Query", sql, "Results"))
 
     @limited_tool(title="Show SQL for a question", annotations=READ_ONLY)
     async def explain_query(question: str) -> str:
@@ -310,9 +322,9 @@ def create_server(
             question: Natural language question to convert to SQL.
         """
         sql, schema = await generate(question)
-        heading = f"**Generated SQL:**\n```sql\n{sql}\n```\n\n**Schema context:**\n"
-        limit = settings.max_output_chars
-        return (heading + _format_schema(schema, settings, max(limit - len(heading), 0)))[:limit]
+        heading = sql_heading("Generated SQL", sql, "Schema context")
+        room = settings.max_output_chars - len(heading)
+        return heading + _format_schema(schema, settings, room)
 
     return server
 
