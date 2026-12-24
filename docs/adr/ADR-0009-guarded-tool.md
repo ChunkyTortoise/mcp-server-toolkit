@@ -28,6 +28,9 @@ then scope, then the rate limit, then runs the tool.
   passes through the model, so it must never replace one that did not.
 - Without `auth`, a call that has no HTTP identity is refused. Forgetting `auth` closes
   the tool instead of opening it.
+- `auth.check_scope` decides the scope for a token argument, so a subclass with a stricter
+  rule is obeyed, as in `auth_tool`. For an HTTP identity the scopes of the verified token
+  decide, and `auth` is not used. A stricter rule there belongs in the token verifier.
 - The allowance is keyed by server, tool, a hash of the issuer and a hash of the subject.
   Two issuers may both have a user called `42`.
 - A function with `Resolve(...)` parameters is refused at registration. The SDK fills them
