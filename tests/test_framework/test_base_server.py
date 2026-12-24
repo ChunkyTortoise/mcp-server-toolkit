@@ -9,6 +9,7 @@ from mcp.server.mcpserver.resolve import Resolve
 from pydantic import BaseModel, Field, SecretStr
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
+from mcp_toolkit.framework.caching import CacheLayer, RedisCache
 from mcp_toolkit.framework.testing import MCPTestClient
 
 
@@ -285,6 +286,69 @@ class TestCachedTool:
             server.cache_key("price", amount="five")
         with pytest.raises(ValueError, match="filled by a resolver"):
             server.cache_key("report", name="q4")
+
+    @staticmethod
+    def _redis_backed(name: str) -> EnhancedMCP:
+        """A server on RedisCache, with a dict in place of the Redis connection."""
+        stored: dict[str, str] = {}
+
+        class Connection:
+            async def get(self, key):
+                return stored.get(key)
+
+            async def setex(self, key, ttl, value):
+                stored[key] = value
+
+        backend = RedisCache()
+        backend._client = Connection()
+        return EnhancedMCP(name, cache=CacheLayer(backend))
+
+    async def test_redis_never_replays_a_result_that_json_would_change(self, caplog):
+        server, runs = self._redis_backed("shop"), []
+
+        class Order(BaseModel):
+            id: str
+
+        @server.cached_tool()
+        async def get_order(id: str) -> Order:
+            runs.append(id)
+            return Order(id=id)
+
+        @server.cached_tool()
+        async def nested(id: str) -> dict:
+            runs.append(id)
+            return {"orders": [Order(id=id)]}
+
+        client = MCPTestClient(server)
+        for tool in ("get_order", "nested"):
+            first, second = [await client.call_tool_result(tool, {"id": "1"}) for _ in range(2)]
+            assert not second.is_error
+            assert second.content[0].text == first.content[0].text
+        assert runs == ["1"] * 4, "every call ran"
+        ours = [r.getMessage() for r in caplog.records if r.name.startswith("mcp_toolkit")]
+        assert len([m for m in ours if "get_order" in m and "not plain JSON" in m]) == 1
+
+    async def test_redis_replays_plain_json_and_memory_replays_any_result(self):
+        class Order(BaseModel):
+            id: str
+
+        for server, result in (
+            (self._redis_backed("shop"), {"a": [1, 2.5, None, True, "x"]}),
+            (EnhancedMCP("shop"), Order(id="1")),
+        ):
+            runs = []
+
+            @server.cached_tool()
+            async def get_order(id: str):
+                runs.append(id)
+                return result
+
+            client = MCPTestClient(server)
+            first, second = [
+                await client.call_tool_result("get_order", {"id": "1"}) for _ in range(2)
+            ]
+            assert second.content[0].text == first.content[0].text
+            assert runs == ["1"], "the second call missed the cache"
 
 
 class TestRateLimitedTool:

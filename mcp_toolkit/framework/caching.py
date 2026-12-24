@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 class CacheBackend(ABC):
     """Abstract cache backend."""
 
+    #: True when ``get`` returns values rebuilt from JSON instead of the stored objects.
+    stores_json = False
+
     @abstractmethod
     async def get(self, key: str) -> Any | None: ...
 
@@ -132,6 +135,8 @@ class RedisCache(CacheBackend):
         fallback_to_memory: When True, swallow transient errors and fall back to an
                             in-memory cache instead of raising.  Defaults to False.
     """
+
+    stores_json = True
 
     def __init__(
         self,
@@ -287,6 +292,15 @@ class CacheLayer:
         named = json.dumps(_exact_json(kwargs), sort_keys=True)
         raw = f"{func_name}:{positional}:{named}"
         return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+    def replays_exactly(self, value: Any) -> bool:
+        """Whether a hit would return ``value`` itself, not an altered copy of it."""
+        if not self._backend.stores_json:
+            return True
+        try:
+            return _exact_json(value) == value
+        except UncacheableArgumentsError:
+            return False
 
     async def get(self, key: str) -> Any | None:
         return await self._backend.get(key)

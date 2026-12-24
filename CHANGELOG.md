@@ -19,6 +19,8 @@ All notable changes to mcp-server-toolkit are documented here.
 - `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
 - `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
 - `cached_tool` entries have a new key format, so `CacheLayer.make_key(...)` alone no longer names one and deleting by it does nothing. Use the new `EnhancedMCP.cache_key(tool_name, **arguments)` with `cache.delete()`. It converts arguments and fills in defaults as a call does, and raises `ValueError` for a tool or argument it does not know.
+- `auth_tool`, `guarded_tool` and `requires_scope` raise `ValueError` for a function with `Resolve(...)` parameters. The SDK fills those before it calls the tool, so before any check these decorators make. Load the value in the tool body instead.
+- `rate_limited_tool` counts under new keys: server name, tool name, whether the caller was verified or named by an argument, then the caller. Code that passes an old key to `rate_limiter.reset()` or `configure()` must change, and counts already in Redis start again.
 - `SQLGenerator.validate()` raises `SQLCheckUnavailable` (an `ImportError`) when sqlglot is not installed. Before, it returned `(False, "SQL parsing error: ...")`, which read as a verdict on the SQL.
 
 ### Added
@@ -54,6 +56,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited.
 - A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. The same rule covers a function registered with the SDK's own `@mcp.tool()`. Register each function through one decorator.
 - `cached_tool` no longer caches a result that starts with `Error`. Before, `query_cheap` stored `Error: No cheap providers available.` for 300 s, so an identical call after providers recovered still returned the error. The routing eval pinned as `cheap-xfail-01` is now the passing case `cheap-recovery-01` (29/29), and `TestQueryCheapErrorsNotCached` covers it.
+- `cached_tool` on a `RedisCache` no longer stores a result that is not plain JSON, such as a pydantic model. A hit used to return altered data, which the client saw as an error. Such a call runs uncached and logs one warning per tool; return a dict, for example `model.model_dump(mode="json")`, to have it cached. The in-memory cache still stores any result.
 
 ### Security
 
@@ -63,6 +66,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - A written corpus of 137 SQL statements for the read-only check (`tests/adversarial/sql_corpus.jsonl`).
 - `APIKeyAuth.register_key(scopes=[])` grants no scope. Before, an empty list silently became `["read"]`; only an omitted `scopes` does now.
 - `cached_tool` keys on the server name and the registered tool name. Before, two tools built by one factory function shared entries and could return each other's results.
+- Servers that share one `rate_limiter` keep separate allowances for tools of the same name, and an id passed as an argument never counts against a caller verified over HTTP.
 - `RedisCache.clear()` deletes cache entries only. Before, it also deleted the rate limiter's windows when both used one Redis database, which reset every caller's limit.
 - `database_query` reports "SQL checking is unavailable" when `sqlglot` is not installed, instead of reporting a refusal. No query ran in either case.
 - Outbound calls share one address classifier (`mcp_toolkit.framework.net_safety`) covering IPv4 embedded in IPv6 (mapped, NAT64, 6to4); the A2A webhook is checked and never follows redirects, and DNS lookups run off the event loop. The scraper drops client auth, not just headers, when a redirect leaves the original origin, and scrape tools return a generic `ToolError` on refusal.
