@@ -6,11 +6,14 @@ import functools
 import logging
 import threading
 import time
+from typing import Annotated
 
 import jwt
 import pytest
+from mcp.server.mcpserver.resolve import Resolve
 
 from mcp_toolkit import APIKeyAuth, EnhancedMCP, JWTAuth, MCPTestClient
+from mcp_toolkit.framework.auth import requires_scope
 from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
 from mcp_toolkit.framework.errors import Unauthorized
 from mcp_toolkit.framework.rate_limiter import RateLimiter
@@ -398,3 +401,64 @@ async def test_a_rate_limited_tool_never_counts_against_a_guarded_tool():
     await client.call_tool("guarded/shop", {"caller_id": copied})
     assert checked[1] != checked[0]
     assert await client.call_tool("refund", {"token": mint()}) == "refunded"
+
+
+async def load_order(order_id: str) -> str:
+    return order_id
+
+
+@pytest.mark.parametrize("decorator", ["guarded", "auth", "requires_scope"])
+def test_a_guard_refuses_parameters_that_would_be_filled_before_its_checks(decorator):
+    """The SDK runs resolvers first, so a refused call would still have run them."""
+    mcp, auth = EnhancedMCP("orders"), JWTAuth(secret=SECRET)
+
+    async def refund(
+        order_id: str, order: Annotated[str, Resolve(load_order)], token: str = ""
+    ) -> str:
+        return order
+
+    decorate = {
+        "guarded": mcp.guarded_tool(auth=auth, scope="orders:write"),
+        "auth": mcp.auth_tool(auth, required_scope="orders:write"),
+        "requires_scope": lambda func: mcp.tool()(requires_scope(auth, "orders:write")(func)),
+    }[decorator]
+    with pytest.raises(ValueError, match=r"'refund'.*Resolve.*order\b"):
+        decorate(refund)
+    assert mcp._tool_manager.list_tools() == []
+
+
+def _status_server(name: str, limiter: RateLimiter, tool: str = "status") -> MCPTestClient:
+    mcp = EnhancedMCP(name, rate_limiter=limiter)
+
+    async def status(caller_id: str = "") -> str:
+        return "ok"
+
+    status.__name__ = tool
+    mcp.rate_limited_tool(max_calls=1)(status)
+    return MCPTestClient(mcp)
+
+
+async def test_servers_that_share_a_limiter_keep_separate_allowances_per_tool():
+    limiter = RateLimiter()
+    orders, billing = _status_server("orders", limiter), _status_server("billing", limiter)
+    for client in (orders, billing):
+        assert await client.call_tool("status", {"caller_id": "u"}) == "ok"
+    refused = await orders.call_tool_result("status", {"caller_id": "u"})
+    assert refused.is_error and "Rate limited" in refused.content[0].text
+
+
+async def test_server_and_tool_names_cannot_run_together_in_a_rate_key():
+    limiter = RateLimiter()
+    first, second = _status_server("a:b", limiter, "c"), _status_server("a", limiter, "b:c")
+    assert await first.call_tool("c", {"caller_id": "u"}) == "ok"
+    assert await second.call_tool("b:c", {"caller_id": "u"}) == "ok"
+
+    guarded = JWTAuth(secret=SECRET)
+    for server, tool in (("a:b", "c"), ("a", "b:c")):
+        mcp = EnhancedMCP(server, rate_limiter=limiter)
+
+        @mcp.guarded_tool(auth=guarded, scope="orders:write", max_calls=1, name=tool)
+        async def refund(token: str = "") -> str:
+            return "refunded"
+
+        assert await MCPTestClient(mcp).call_tool(tool, {"token": mint()}) == "refunded"
