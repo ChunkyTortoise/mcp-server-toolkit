@@ -85,7 +85,7 @@ dev = [
 
 [tool.pyright]
 pythonVersion = "3.11"
-include = ["mcp_toolkit"]
+include = ["mcp_toolkit", "examples/servers"]
 
 [tool.coverage.run]
 source = ["mcp_toolkit"]
