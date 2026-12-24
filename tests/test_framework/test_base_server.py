@@ -6,7 +6,7 @@ import pytest
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.resolve import Resolve
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, SecretStr
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.framework.testing import MCPTestClient
@@ -15,6 +15,19 @@ from mcp_toolkit.framework.testing import MCPTestClient
 class Item(BaseModel):
     sku: str
     count: int = 1
+
+
+class Account(BaseModel):
+    name: str
+    token: str = Field(default="", repr=False)
+
+
+class Filter(BaseModel):
+    owner: str | None = None
+
+
+class Login(BaseModel):
+    password: SecretStr
 
 
 class TestEnhancedMCPInit:
@@ -153,11 +166,77 @@ class TestCachedTool:
             return item.sku
 
         client = MCPTestClient(server)
-        for named in ({"sku": "a"}, {"sku": "a", "count": "1"}, Item(sku="a")):
-            await client.call_tool("quote", {"item": {"sku": "a"}})
+        sent = {"sku": "a", "count": 1}
+        for named in (sent, {"sku": "a", "count": "1"}, Item(sku="a", count=1)):
+            await client.call_tool("quote", {"item": sent})
             await server.cache.delete(server.cache_key("quote", item=named))
-        await client.call_tool("quote", {"item": {"sku": "a"}})
+        await client.call_tool("quote", {"item": sent})
         assert runs == ["a"] * 4
+
+    @pytest.mark.parametrize(
+        ("kind", "first", "second"),
+        [
+            (SecretStr, "one", "two"),
+            (Login, {"password": "one"}, {"password": "two"}),
+            (Account, {"name": "a", "token": "one"}, {"name": "a", "token": "two"}),
+            (Filter, {}, {"owner": None}),
+            (list[SecretStr], ["one"], ["two"]),
+            (dict[str, Account], *({"x": {"name": "a", "token": t}} for t in ("one", "two"))),
+            (str | int, "1", 1),
+        ],
+    )
+    async def test_a_caller_never_gets_the_result_of_other_arguments(self, kind, first, second):
+        server, runs = EnhancedMCP("accounts"), []
+
+        @server.cached_tool()
+        async def lookup(v: kind) -> str:
+            runs.append(v)
+            return f"result {len(runs)}"
+
+        client = MCPTestClient(server)
+        assert await client.call_tool("lookup", {"v": first}) == "result 1"
+        assert await client.call_tool("lookup", {"v": second}) == "result 2"
+
+    async def test_a_secret_argument_runs_uncached_and_is_not_logged(self, caplog):
+        server, runs = EnhancedMCP("accounts"), []
+
+        @server.cached_tool()
+        async def balance(key: SecretStr) -> str:
+            runs.append(key)
+            return f"balance {len(runs)}"
+
+        client = MCPTestClient(server)
+        with caplog.at_level("DEBUG"):
+            results = [await client.call_tool("balance", {"key": "hunter2"}) for _ in range(3)]
+        assert results == ["balance 1", "balance 2", "balance 3"]
+        assert server.cache._backend.size == 0, "a result was stored"
+        ours = [r.getMessage() for r in caplog.records if r.name.startswith("mcp_toolkit")]
+        assert [m for m in ours if "balance" in m and "SecretStr" in m] == ours, "one clear reason"
+        assert len(ours) == 1, "said once, not on every call"
+        assert "hunter2" not in caplog.text
+        assert [s.attributes["cache_hit"] for s in server.telemetry.spans] == [False] * 3
+
+    async def test_a_failing_uncached_call_raises_only_its_own_error(self):
+        server = EnhancedMCP("accounts")
+
+        @server.cached_tool()
+        async def balance(key: SecretStr) -> str:
+            raise ToolError("no such account")
+
+        with pytest.raises(ToolError, match="no such account") as failed:
+            await balance(key=SecretStr("hunter2"))
+        assert failed.value.__context__ is None
+
+    async def test_cache_key_refuses_arguments_that_are_not_cached(self):
+        server = EnhancedMCP("accounts")
+
+        @server.cached_tool()
+        async def balance(key: SecretStr) -> str:
+            return "balance"
+
+        with pytest.raises(ValueError, match="SecretStr") as refused:
+            server.cache_key("balance", key="hunter2")
+        assert "hunter2" not in str(refused.value)
 
     async def test_a_context_parameter_is_not_part_of_the_key(self):
         server, runs = EnhancedMCP("shop"), []
