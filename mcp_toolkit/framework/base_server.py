@@ -15,6 +15,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_toolkit.framework._invoke import run_tool
 from mcp_toolkit.framework.auth import (
     APIKeyAuth,
+    AuthResult,
     JWTAuth,
     _audit,
     _hash_id,
@@ -99,8 +100,11 @@ class _Caller:
 
 async def _authenticate_argument(
     auth: JWTAuth | APIKeyAuth | None, arguments: dict[str, Any]
-) -> _Caller:
-    """Verify the credential in the tool arguments, or raise ``Unauthorized``."""
+) -> tuple[_Caller, AuthResult]:
+    """Verify the credential in the tool arguments, or raise ``Unauthorized``.
+
+    The ``AuthResult`` comes back too, because ``auth.check_scope`` decides from it.
+    """
     if auth is None:
         raise Unauthorized("Unauthorized: this tool needs an authenticated HTTP request")
     credential = next((arguments[k] for k in _CREDENTIAL_ARGUMENTS if arguments.get(k)), "")
@@ -109,12 +113,13 @@ async def _authenticate_argument(
         raise Unauthorized(f"Unauthorized: {_refusal_reason(result.error)}")
     claims = result.metadata.get("payload") or {}
     subject = claims.get("sub")
-    return _Caller(
+    caller = _Caller(
         issuer=str(claims.get("iss", "")),
         kind="sub" if subject else "client" if result.client_id else "none",
         id=str(subject or result.client_id or ""),
         scopes=tuple(result.scopes),
     )
+    return caller, result
 
 
 class EnhancedMCP(MCPServer):
@@ -245,8 +250,10 @@ class EnhancedMCP(MCPServer):
 
         An identity verified by the HTTP transport always wins, and a credential passed
         as an argument is then ignored. ``auth`` checks the ``token`` or ``api_key``
-        argument of a call that has no HTTP identity. Without ``auth``, such a call is
-        refused.
+        argument of a call that has no HTTP identity, and its ``check_scope`` decides
+        whether that caller has ``scope``. Without ``auth``, such a call is refused. For
+        an HTTP identity ``auth`` is not used: the scopes of the verified token decide,
+        so put a stricter rule for HTTP callers in the server's token verifier.
 
         ``max_calls`` is the allowance per caller in ``window_seconds``; None means no
         limit. A call refused for identity or scope does not spend it. The count is kept
@@ -275,11 +282,18 @@ class EnhancedMCP(MCPServer):
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 async with self._telemetry.tool_call(tool_name):
-                    caller = _Caller.from_http() or await _authenticate_argument(
-                        auth, signature.bind_partial(*args, **kwargs).arguments
-                    )
+                    caller, result = _Caller.from_http(), None
+                    if caller is None:
+                        caller, result = await _authenticate_argument(
+                            auth, signature.bind_partial(*args, **kwargs).arguments
+                        )
                     annotate_call(**{"mcp.subject": _hash_id(caller.id) if caller.id else ""})
-                    if scope not in caller.scopes:
+                    # auth.check_scope may be overridden, so it decides for its own results.
+                    if auth is not None and result is not None:
+                        allowed = auth.check_scope(result, scope)
+                    else:
+                        allowed = scope in caller.scopes
+                    if not allowed:
                         _audit(
                             "scope.denied",
                             tool=tool_name,

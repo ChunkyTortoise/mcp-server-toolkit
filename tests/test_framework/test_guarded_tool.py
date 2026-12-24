@@ -14,7 +14,7 @@ import pytest
 from mcp.server.mcpserver.resolve import Resolve
 
 from mcp_toolkit import APIKeyAuth, EnhancedMCP, JWTAuth, MCPTestClient
-from mcp_toolkit.framework.auth import requires_scope
+from mcp_toolkit.framework.auth import AuthResult, requires_scope
 from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
 from mcp_toolkit.framework.errors import Unauthorized
 from mcp_toolkit.framework.rate_limiter import RateLimiter
@@ -124,6 +124,37 @@ async def test_api_keys_work_and_no_limit_means_no_limit():
     for i in range(150):
         assert await client.call_tool("get_order", {"order_id": str(i), "api_key": "k-1"}) == str(i)
     assert (await client.call_tool_result("get_order", {"order_id": "1", "api_key": "no"})).is_error
+
+
+class MfaAuth(JWTAuth):
+    """A scope check stricter than the stock one: the token must also carry ``mfa``."""
+
+    def check_scope(self, auth_result: AuthResult, required_scope: str) -> bool:
+        mfa = auth_result.metadata["payload"].get("mfa") is True
+        return mfa and super().check_scope(auth_result, required_scope)
+
+
+@pytest.mark.parametrize("decorator", ["guarded", "auth"])
+async def test_a_custom_check_scope_decides_who_may_call(decorator, caplog):
+    mcp, auth, ran = EnhancedMCP("orders"), MfaAuth(secret=SECRET), []
+    decorate = {
+        "guarded": mcp.guarded_tool(auth=auth, scope="orders:write", max_calls=1),
+        "auth": mcp.auth_tool(auth, required_scope="orders:write"),
+    }[decorator]
+
+    @decorate
+    async def refund(order_id: str, token: str = "") -> str:
+        ran.append(order_id)
+        return f"refunded {order_id}"
+
+    client = MCPTestClient(mcp)
+    with caplog.at_level(logging.INFO, logger="mcp_toolkit.auth.audit"):
+        refused, message = await call(client, mint())
+    assert refused and "Forbidden" in message
+    assert ran == [] and "scope.denied" in caplog.text
+    # The refusal spent no allowance, and the stock scope rule still applies on top.
+    assert "Forbidden" in (await call(client, mint(scope="orders:read", mfa=True)))[1]
+    assert await call(client, mint(mfa=True)) == (False, "refunded 42")
 
 
 async def test_without_auth_a_local_call_is_refused():
