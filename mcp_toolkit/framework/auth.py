@@ -294,12 +294,14 @@ def refuse_resolvers(func: Callable) -> None:
     """
     if names := ", ".join(find_resolved_parameters(func)):
         raise ValueError(
-            f"Tool {func.__name__!r} cannot have Resolve(...) parameters ({names}): they are "
+            f"Function {func.__name__!r} cannot have Resolve(...) parameters ({names}): they are "
             "filled before the caller is checked. Load the value in the tool body instead."
         )
 
 
-def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
+def requires_scope(
+    auth: APIKeyAuth | JWTAuth, scope: str, *, tool_name: str | None = None
+) -> Callable:
     """Decorator that enforces authentication and scope on an MCP tool.
 
     The wrapped tool must accept a ``token`` kwarg (for JWT) or ``api_key``
@@ -309,6 +311,9 @@ def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
     scope check fails, so MCP clients see ``isError`` and the tool body never runs.
     A function with ``Resolve(...)`` parameters raises ``ValueError``, because the SDK
     would run its resolvers before these checks.
+
+    Audit lines name the function. If the tool is registered under another name, pass
+    that as ``tool_name``; ``auth_tool`` does so itself.
 
     Usage::
 
@@ -333,7 +338,7 @@ def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
             if scope and not auth.check_scope(result, scope):
                 _audit(
                     "scope.denied",
-                    tool=func.__name__,
+                    tool=tool_name or func.__name__,
                     client_id=result.client_id,
                     required_scope=scope,
                 )

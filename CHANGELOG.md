@@ -47,6 +47,8 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- `query_database` and `explain_query`, which call a model, now have the same per-caller limit over HTTP as `run_sql`. Only servers built with an `llm` have these tools.
+- `traced_tool`, `cached_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name. `requires_scope(auth, scope, tool_name=...)` sets the name for its audit lines when the tool is registered under another name than its function.
 - A tool that returns text starting with `Error` is now recorded as a failed call (`tool.outcome=error`, `tool.success=false`). Before, the span said `ok`, while `cached_tool` already treated the same text as a failure.
 - Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited.
 - A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. The same rule covers a function registered with the SDK's own `@mcp.tool()`. Register each function through one decorator.
