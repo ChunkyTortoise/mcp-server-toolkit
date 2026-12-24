@@ -213,7 +213,7 @@ class JWTAuth:
             logger.info("JWTAuth JWKS client initialised: %s", jwks_uri)
         except ImportError:
             raise ImportError(
-                "JWTAuth needs PyJWT. " + missing_extra("PyJWT[cryptography]", "auth")
+                "JWTAuth needs PyJWT. " + missing_extra("PyJWT[crypto]", "auth")
             ) from None
 
     async def authenticate(self, token: str) -> AuthResult:
