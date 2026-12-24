@@ -18,7 +18,11 @@ from mcp_toolkit.framework.auth import (
     _hash_id,
     _refusal_reason,
 )
-from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
+from mcp_toolkit.framework.caching import (
+    CacheLayer,
+    InMemoryCache,
+    UncacheableArgumentsError,
+)
 from mcp_toolkit.framework.errors import Forbidden, RateLimited, Unauthorized
 from mcp_toolkit.framework.http_auth import get_request_access_token
 from mcp_toolkit.framework.rate_limiter import RateLimiter
@@ -158,11 +162,13 @@ class EnhancedMCP(MCPServer):
         arguments go through the same conversion and defaults as a call, so ``5``,
         ``5.0`` and ``"5"`` name one entry of a ``float`` parameter. Leave out a
         ``Context`` parameter. A direct Python call to the function is not converted,
-        so its entry may have another key.
+        so its entry may have another key. For a model, name the fields the call sent:
+        a field left out and a field sent with its default are different arguments.
 
         Raises ``ValueError`` instead of returning a key that names nothing: for a tool
-        that is not a ``cached_tool`` here, an unknown, missing or invalid argument, or
-        a tool with ``Resolve(...)`` parameters, whose values exist only during a call.
+        that is not a ``cached_tool`` here, an unknown, missing or invalid argument, an
+        argument that ``cached_tool`` does not cache, or a tool with ``Resolve(...)``
+        parameters, whose values exist only during a call.
         """
         tool = self._tool_manager.get_tool(tool_name) if tool_name in self._cached_tools else None
         if tool is None:
@@ -313,6 +319,9 @@ class EnhancedMCP(MCPServer):
         Entries are keyed by server name, registered tool name and arguments;
         :meth:`cache_key` returns the key, to delete an entry after a write.
         A ``Context`` parameter is not part of the key, so the result must not depend on it.
+        Arguments may be JSON values, tuples, pydantic models, enums, bytes, dates,
+        datetimes, decimals and UUIDs. With any other type, such as ``SecretStr``, the
+        call runs uncached, and the first such call of each tool logs a warning.
 
         Usage:
             @mcp.cached_tool(ttl=600)
@@ -326,9 +335,11 @@ class EnhancedMCP(MCPServer):
         def decorator(func: Callable) -> Callable:
             # The registered name, not func.__name__: tools built by one factory share that.
             tool_name = tool_kwargs.get("name") or func.__name__
+            warned = False
 
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
+                nonlocal warned
                 async with self._telemetry.tool_call(func.__name__) as call:
                     access = get_request_access_token()
                     if access is not None:
@@ -338,8 +349,14 @@ class EnhancedMCP(MCPServer):
                         raise Forbidden(
                             "Forbidden: cached_tool is unavailable for authenticated HTTP calls"
                         )
-                    cache_key = self._cache_key(tool_name, args, kwargs)
-                    cached = await self._cache.get(cache_key)
+                    cache_key = None
+                    try:
+                        cache_key = self._cache_key(tool_name, args, kwargs)
+                    except UncacheableArgumentsError as exc:
+                        if not warned:
+                            logger.warning("cached_tool(%s) ran uncached: %s", tool_name, exc)
+                            warned = True
+                    cached = await self._cache.get(cache_key) if cache_key else None
                     if cached is not None:
                         call["cache_hit"] = True
                         return cached
@@ -347,7 +364,7 @@ class EnhancedMCP(MCPServer):
                     result = _recorded(await run_tool(func, args, kwargs))
                     # Tools report failures as "Error..." strings. Caching one would
                     # replay a transient failure for the whole TTL after recovery.
-                    if not _is_error_result(result):
+                    if cache_key and not _is_error_result(result):
                         await self._cache.set(cache_key, result, ttl=ttl)
                     return result
 
