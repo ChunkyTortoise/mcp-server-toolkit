@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import threading
 import time
@@ -210,6 +211,35 @@ def test_a_decorated_function_cannot_be_registered_again_under_another_name():
 
     with pytest.raises(ValueError, match="already registered"):
         mcp.guarded_tool(scope="orders:read", name="private")(read_order)
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_function_registered_with_the_plain_sdk_decorator_cannot_be_guarded(wrapped):
+    """The SDK registers the bare function, which would stay callable without the guard."""
+    mcp = EnhancedMCP("plain")
+
+    @mcp.tool()
+    async def do_refund(order_id: str) -> str:
+        return order_id
+
+    @functools.wraps(do_refund)
+    async def logged(order_id: str) -> str:
+        return await do_refund(order_id)
+
+    with pytest.raises(ValueError, match="already registered"):
+        mcp.guarded_tool(scope="orders:write", name="refund")(logged if wrapped else do_refund)
+    assert [tool.name for tool in mcp._tool_manager.list_tools()] == ["do_refund"]
+
+
+def test_a_method_registered_with_the_plain_sdk_decorator_cannot_be_guarded():
+    class Orders:
+        async def refund(self, order_id: str) -> str:
+            return order_id
+
+    mcp, orders = EnhancedMCP("method"), Orders()
+    mcp.tool()(orders.refund)
+    with pytest.raises(ValueError, match="already registered"):
+        mcp.guarded_tool(scope="orders:write", name="guarded_refund")(orders.refund)
 
 
 async def test_one_plain_function_can_be_registered_under_two_names():
