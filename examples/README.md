@@ -10,7 +10,7 @@ pip install -e ".[database]"       # + PostgreSQL/pgvector (sqlglot, sqlalchemy,
 pip install -e ".[web]"            # + web scraping (beautifulsoup4, lxml)
 pip install -e ".[files]"          # + file processing (pypdf, openpyxl)
 pip install -e ".[redis]"          # + Redis-backed caching
-pip install -e ".[auth]"           # + JWT/OAuth 2.1 (PyJWT[cryptography])
+pip install -e ".[auth]"           # + JWT/OAuth 2.1 (PyJWT[crypto])
 pip install -e ".[telemetry]"      # + OpenTelemetry + OTLP exporter
 pip install -e ".[all]"            # database, web, files, redis, auth, telemetry
 pip install -e ".[all]" --group dev  # contributors: [all] + test, lint and type tools (needs pip 25.1+)
