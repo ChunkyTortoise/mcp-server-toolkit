@@ -36,6 +36,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Changed
 
+- `cached_tool` accepts JSON values, tuples, pydantic models, enums, bytes, dates, datetimes, decimals and UUIDs as cacheable arguments. A call with any other type, such as `SecretStr`, a set or a dataclass, runs uncached and logs one warning per tool; `cache_key()` raises `ValueError` for it. Keys for plain JSON arguments are unchanged. For a model, `cache_key()` needs the same fields the call sent, because a field left out and a field sent with its default are different arguments.
 - `database_query` tools report failures as `ToolError` (`isError`) with fixed messages; SQL text, driver messages and credentials are not returned or logged (logs carry the exception class only). Every tool has a title and `readOnlyHint`.
 - Publishing moves to PyPI Trusted Publishing (OIDC) via `.github/workflows/publish.yml`: no API token, gated by the `release` environment, with a manual trigger because the `v0.4.0` tag predates the workflow.
 - `pyproject.toml` description now names the streamable-HTTP gateway command and calls the bundled servers "pre-built", matching what 0.4.0 ships.

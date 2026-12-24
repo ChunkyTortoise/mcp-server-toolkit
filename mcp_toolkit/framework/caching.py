@@ -9,7 +9,13 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections import OrderedDict
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +222,48 @@ class RedisCache(CacheBackend):
             raise
 
 
+class UncacheableArgumentsError(ValueError):
+    """An argument has no exact JSON form, so no key can tell its values apart."""
+
+
+#: Marks a value that is not plain JSON. A dict that holds it as a key is marked too.
+_TYPE = "\0type"
+
+#: Types whose ``repr`` is exact: two values with the same one are the same value.
+_EXACT_REPR = (bytes, date, datetime, Decimal, UUID)
+
+
+def _exact_json(value: Any) -> Any:
+    """``value`` as JSON that no different value shares; plain JSON comes back unchanged.
+
+    Types are compared exactly, because a subclass can hide what it holds. Any type
+    not listed here is refused by name only, as its text may be a secret or a mask.
+    """
+    kind = type(value)
+    body: Any
+    if value is None or kind in (bool, int, float, str):
+        return value
+    if kind is list:
+        return [_exact_json(item) for item in value]
+    if kind is dict:
+        if _TYPE not in value and all(type(name) is str for name in value):
+            return {name: _exact_json(item) for name, item in value.items()}
+        body = [[_exact_json(name), _exact_json(item)] for name, item in value.items()]
+    elif kind is tuple:
+        body = [_exact_json(item) for item in value]
+    elif isinstance(value, BaseModel):
+        # A tool can see which fields were sent, so {} and {"owner": null} differ.
+        state = [vars(value), value.__pydantic_extra__, value.__pydantic_private__]
+        body = [_exact_json(state), sorted(value.model_fields_set)]
+    elif isinstance(value, Enum):
+        body = _exact_json(value.value)
+    elif kind in _EXACT_REPR:
+        body = repr(value)
+    else:
+        raise UncacheableArgumentsError(f"a {kind.__qualname__} argument has no exact JSON form")
+    return {_TYPE: [f"{kind.__module__}.{kind.__qualname__}", body]}
+
+
 class CacheLayer:
     """High-level caching layer that manages backends and key generation."""
 
@@ -234,7 +282,10 @@ class CacheLayer:
 
     @staticmethod
     def make_key(func_name: str, args: tuple, kwargs: dict) -> str:
-        raw = f"{func_name}:{json.dumps(args, default=str)}:{json.dumps(kwargs, sort_keys=True, default=str)}"
+        """Key for one call. Raises ``UncacheableArgumentsError`` rather than guess."""
+        positional = json.dumps(_exact_json(list(args)))
+        named = json.dumps(_exact_json(kwargs), sort_keys=True)
+        raw = f"{func_name}:{positional}:{named}"
         return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
     async def get(self, key: str) -> Any | None:
