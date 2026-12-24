@@ -6,7 +6,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Breaking Changes
 
-- The `email`, `calendar`, `crm_ghl` and `gemini_embedding` servers moved out of the package to `examples/servers/`. Import them as `examples.servers.<name>` from a checkout. Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`), the `gmail` and `gcal` extras and `mcp_toolkit.framework.demo_mode` are gone. They start on mock data, so they are examples, not part of the library.
+- The `email`, `calendar`, `crm_ghl` and `gemini_embedding` servers moved out of the package to `examples/servers/`. Import them as `examples.servers.<name>` from a checkout. Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`), the `gmail` and `gcal` extras and `mcp_toolkit.framework.demo_mode` are gone. They start on mock data, so they are examples, not part of the library. Run from a checkout, they exit with an error when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set.
 - Python 3.11.5 is now the minimum. The `soupsieve` releases that fix the CSS selector denial-of-service advisories do not support older versions, and the web scraping server passes a caller's selector to that library.
 - `database_query`: the module-level `mcp` server and `configure()` are gone. Build a server with `create_server(DatabaseServerSettings(...), db_client, llm=None)`. `DefaultLLMProvider` is removed and `SQLGenerator(llm=...)` requires a provider: `query_database` and `explain_query` are registered only when an explicit `llm` is passed.
 - `database_query`: the server always validates as Postgres (the client it ships with); there is no `dialect` setting. Schema inspection reads columns with one fixed query and needs `table_schema` and `table_name` in each `information_schema.columns` row.
@@ -14,7 +14,6 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `JWTAuth`, `JWTTokenVerifier` and the gateway refuse an HS256 secret shorter than 32 bytes with `ValueError` (RFC 7518 section 3.2); the gateway CLI exits 2 on a short `MCP_JWT_SECRET`. Use `python -c 'import secrets; print(secrets.token_hex(32))'`.
 - `OAuthAuth` is no longer exported from `mcp_toolkit` or `mcp_toolkit.framework`; import it from `mcp_toolkit.framework.auth` if a test still needs the stub.
-- The `mcp-toolkit-email`, `-calendar`, `-crm-ghl` and `-embedding` console scripts exit with an error when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set (`-embedding` runs on the real client when `GEMINI_API_KEY` is set). Importing the server modules and calling their tools still uses the mock.
 
 - `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
 - `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.

@@ -31,11 +31,11 @@ The required coverage floor is 80%, matching [CI](.github/workflows/ci.yml). Pos
 ## Lint
 
 ```bash
-ruff check mcp_toolkit tests
-pyright mcp_toolkit
+ruff check mcp_toolkit tests examples/servers
+pyright mcp_toolkit examples/servers
 ```
 
-The dev dependency group in `pyproject.toml` pins pyright, so CI and local runs use one version and one type checker. Formatting can be checked with `ruff format --check mcp_toolkit tests`.
+The dev dependency group in `pyproject.toml` pins pyright, so CI and local runs use one version and one type checker. Formatting can be checked with `ruff format --check .`.
 
 Auto-fix:
 ```bash
