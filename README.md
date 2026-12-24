@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It returns rows for a `SELECT`, then refuses the query in the picture. Starting from an empty folder and an empty uv cache, that took [26.1 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1606 passed, 38 skipped, 6 xfailed`.
+It returns rows for a `SELECT`, then refuses the query in the picture. Starting from an empty folder and an empty uv cache, that took [26.1 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1608 passed, 38 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -81,7 +81,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1606 passed**, **38 skipped**, **6 xfailed** | 2026-12-23 |
+| Test suite | **1608 passed**, **38 skipped**, **6 xfailed** | 2026-12-24 |
 | Attack and control cases that end as expected | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
 | SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |
 | Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
