@@ -247,6 +247,43 @@ async def test_fetch_bounded_counts_encoded_bytes_inside_a_container(cell):
     assert (len(rows), conn.cursor_obj.read, truncated) == (1, 1, True)
 
 
+SQUARE = "((0,0),(0,1.5),(-2,1.5),(1e+300,0))"
+POINTS = [(0, 0), (0, 1.5), (-2, 1.5), (1e300, 0)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("wrap", "expected"),
+    [
+        (lambda shape: shape, SQUARE),
+        (lambda shape: [shape, None], [SQUARE, None]),
+        (lambda shape: [[shape], [shape]], [[SQUARE], [SQUARE]]),
+        (lambda shape: (1, shape), (1, SQUARE)),
+        (lambda shape: [(shape,)], [(SQUARE,)]),
+    ],
+    ids=["value", "array", "nested array", "row", "array of rows"],
+)
+async def test_fetch_bounded_returns_shapes_as_postgres_text(wrap, expected):
+    asyncpg = pytest.importorskip("asyncpg")
+    closed = asyncpg.Path(*POINTS, is_closed=True)
+    for shape in (asyncpg.Polygon(*POINTS), closed):
+        conn = _FakeConn([{"shape": wrap(shape)} for _ in range(50)])
+        client = PostgresClient(pool=_FakePool(conn), max_result_bytes=3 * len(str(expected)))
+        rows, truncated = await client.fetch_bounded("SELECT shape FROM areas", max_rows=100)
+        assert rows == [{"shape": expected}] * 3
+        assert (conn.cursor_obj.read, truncated) == (3, True)
+
+
+@pytest.mark.asyncio
+async def test_fetch_bounded_shows_an_open_path_in_brackets_and_keeps_other_values():
+    asyncpg = pytest.importorskip("asyncpg")
+    point = asyncpg.Point(1, 2)
+    conn = _FakeConn([{"p": asyncpg.Path((0, 0), (1, 1)), "at": point, "tags": ["a"], "n": None}])
+    rows, _ = await PostgresClient(pool=_FakePool(conn)).fetch_bounded("SELECT 1", max_rows=5)
+    assert rows == [{"p": "[(0,0),(1,1)]", "at": point, "tags": ["a"], "n": None}]
+    assert type(rows[0]["at"]) is asyncpg.Point
+
+
 @pytest.mark.parametrize("name", ["statement_timeout_ms", "max_result_bytes"])
 @pytest.mark.parametrize("value", [0, -1, True, 1.5])
 def test_client_limits_must_be_positive_integers(name, value):
@@ -522,6 +559,31 @@ async def test_integration_byte_budget_stops_reading_huge_cells(reader_pool):
         "SELECT repeat('x', 1000000) AS cell FROM generate_series(1, 60)", max_rows=100
     )
     assert len(rows) == 3 and truncated is True
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "value",
+    ["shape", "ARRAY[shape]", "ROW(1, shape)", "ARRAY[ROW(shape)]", "areas"],
+    ids=["value", "array", "row", "array of rows", "composite"],
+)
+async def test_integration_shapes_match_postgres_text(reader_pool, value):
+    points = "string_agg('(' || i || ',' || i / 4.0 || ')', ',')"
+    for kind, left, right in (("polygon", "(", ")"), ("path", "(", ")"), ("path", "[", "]")):
+        source = (
+            f"WITH areas AS MATERIALIZED (SELECT ('{left}' || {points} || '{right}')::{kind} "
+            "AS shape FROM generate_series(1, 2000) i) "
+        )
+        async with reader_pool.acquire() as conn:
+            text = await conn.fetchval(f"{source}SELECT shape::text FROM areas")  # noqa: S608
+        # Two and a half rows of text, so the third row is the last one read.
+        client = PostgresClient(pool=reader_pool, max_result_bytes=len(text) * 5 // 2)
+        rows, truncated = await client.fetch_bounded(
+            f"{source}SELECT {value} AS v FROM areas, generate_series(1, 60)",  # noqa: S608
+            max_rows=100,
+        )
+        assert text in str(rows[0]["v"])
+        assert (len(rows), truncated) == (3, True)
 
 
 @pytestmark_integration

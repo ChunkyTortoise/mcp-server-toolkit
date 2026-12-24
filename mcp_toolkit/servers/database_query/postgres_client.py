@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,7 +47,36 @@ logger = logging.getLogger(__name__)
 _validate_read_only = validate_read_only
 
 
-def _row_size(row: Any) -> int:
+def _coordinate(value: float) -> str:
+    return repr(value).removesuffix(".0")
+
+
+def _readable(value: Any) -> Any:
+    """``value`` with each path and polygon in it, at any depth, as Postgres writes it.
+
+    asyncpg returns those two as objects whose ``str()`` does not show their points. A
+    composite value becomes a dict of its fields, so that a shape inside it is text too.
+    """
+    # asyncpg is an optional extra, and only its own objects need changing here.
+    asyncpg = sys.modules.get("asyncpg")
+    if asyncpg is None:
+        return value
+
+    def convert(item: Any) -> Any:
+        if isinstance(item, asyncpg.Path):  # Polygon is a subclass
+            points = ",".join(f"({_coordinate(p.x)},{_coordinate(p.y)})" for p in item)
+            return f"({points})" if item.is_closed else f"[{points}]"
+        # Exact types: Point, Box, Line and Circle are tuples that already show their values.
+        if type(item) in (list, tuple):
+            return type(item)(map(convert, item))
+        if isinstance(item, asyncpg.Record):
+            return {key: convert(field) for key, field in item.items()}
+        return item
+
+    return convert(value)
+
+
+def _row_size(row: dict[str, Any]) -> int:
     """Approximate bytes of one row: binary as is, anything else as UTF-8 text.
 
     An array or decoded JSON counts as its ``str()``, so its punctuation counts too.
@@ -62,14 +92,14 @@ def _row_size(row: Any) -> int:
 
 
 def _row_dict(row: Any) -> dict[str, Any]:
-    """Row as a dict that keeps every column: a repeated name gets a _2, _3 suffix."""
+    """Row as a dict of readable values. A repeated column name gets a _2, _3 suffix."""
     out: dict[str, Any] = {}
     for key, value in row.items():
         name, n = key, 1
         while name in out:
             n += 1
             name = f"{key}_{n}"
-        out[name] = value
+        out[name] = _readable(value)
     return out
 
 
@@ -139,7 +169,8 @@ class PostgresClient:
         ``max_rows`` rows or once the rows read pass ``max_result_bytes``, so a large
         result is never fetched in full. The second item is True when reading
         stopped at either limit (at the byte limit no further row is read, so it
-        can be True when no rows were left).
+        can be True when no rows were left). A path or polygon comes back as text, and
+        a composite value as a dict.
         """
         if max_rows < 1:
             raise ValueError("max_rows must be at least 1")
@@ -159,7 +190,7 @@ class PostgresClient:
                     if len(rows) == max_rows:
                         return rows, True
                     rows.append(_row_dict(row))
-                    size += _row_size(row)
+                    size += _row_size(rows[-1])
         # Byte budget reached: stop without reading another row.
         return rows, True
 
