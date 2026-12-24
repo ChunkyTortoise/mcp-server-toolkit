@@ -59,6 +59,14 @@ _CREDENTIAL_ARGUMENTS = ("token", "api_key", "authorization")
 _REGISTERED = "__mcp_toolkit_registered__"
 
 
+def _layers(func: Callable) -> list[Callable]:
+    """``func`` and every function it wraps, following ``functools.wraps``."""
+    layers = [func]
+    while (inner := getattr(layers[-1], "__wrapped__", None)) is not None:
+        layers.append(inner)
+    return layers
+
+
 @dataclass(frozen=True)
 class _Caller:
     """A verified caller: who issued the identity, what kind it is, and its scopes."""
@@ -196,10 +204,16 @@ class EnhancedMCP(MCPServer):
 
         MCPServer keeps the first registration of a name and drops later ones with only
         a log warning, so stacking two toolkit decorators would lose the outer guard.
-        Under two names, the inner tool would stay callable without the outer guard.
+        Under two names, the inner tool would stay callable without the outer guard. The
+        same goes for a function that ``@mcp.tool()`` registered, wrapped or not.
         """
         name = _tool_name(func, tool_kwargs)
-        if hasattr(func, _REGISTERED) or self._tool_manager.get_tool(name) is not None:
+        plain = [tool.fn for tool in self._tool_manager.list_tools()]
+        if (
+            hasattr(func, _REGISTERED)
+            or self._tool_manager.get_tool(name) is not None
+            or any(layer in plain for layer in _layers(func))
+        ):
             raise ValueError(
                 f"Tool {name!r} is already registered. Stacked toolkit decorators or "
                 "a repeated name would silently drop one guard; register each tool once."
