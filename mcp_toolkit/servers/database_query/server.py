@@ -60,6 +60,9 @@ _DB_ERROR_MESSAGES = {
 
 _CHECK_UNAVAILABLE = "SQL checking is unavailable, so no query was run"
 
+# Room kept after generated SQL, so that a notice about cut or missing results always fits.
+_NOTICE_CHARS = 100
+
 
 class DatabaseClient(Protocol):
     """What the server needs from a database client (PostgresClient implements it)."""
@@ -109,40 +112,55 @@ def _cell(value: Any, limit: int) -> str:
 
 
 def _format_rows(
-    rows: list[dict[str, Any]], truncated: bool, settings: DatabaseServerSettings
+    rows: list[dict[str, Any]], truncated: bool, settings: DatabaseServerSettings, limit: int
 ) -> str:
-    """Markdown table of rows, capped at max_output_chars header included.
+    """Markdown table of rows, at most ``limit`` characters with its header and notice.
 
     Cells are escaped so they stay inside their column; the text is not filtered.
     """
     if not rows:
-        return "No results found."
+        return "No results found."[:limit]
+
+    def notice(shown: int) -> str:
+        return (
+            f"\n*Truncated: showing {shown} rows (limits: {settings.max_rows} rows, "
+            f"{settings.max_output_chars} characters).*"
+        )
+
     headers = list(rows[0].keys())
     lines = [
         "| " + " | ".join(_cell(h, settings.max_cell_chars) for h in headers) + " |",
         "| " + " | ".join(["---"] * len(headers)) + " |",
     ]
     size = sum(len(line) + 1 for line in lines)
-    if size > settings.max_output_chars:
+    body: list[str] = []
+    for row in rows:
+        line = "| " + " | ".join(_cell(row.get(h), settings.max_cell_chars) for h in headers) + " |"
+        if size + len(line) + 1 > limit:
+            truncated = True
+            break
+        body.append(line)
+        size += len(line) + 1
+    if not truncated:
+        return "\n".join(lines + body)
+    while body and size + len(notice(len(body))) > limit:
+        size -= len(body.pop()) + 1
+    if size + len(notice(len(body))) > limit:
         return (
             f"*Result too wide: {len(headers)} columns do not fit in "
             f"{settings.max_output_chars} characters. Select fewer columns.*"
-        )
-    shown = 0
-    for row in rows:
-        line = "| " + " | ".join(_cell(row.get(h), settings.max_cell_chars) for h in headers) + " |"
-        if size + len(line) + 1 > settings.max_output_chars:
-            truncated = True
-            break
-        lines.append(line)
-        size += len(line) + 1
-        shown += 1
-    if truncated:
-        lines.append(
-            f"\n*Truncated: showing {shown} rows (limits: {settings.max_rows} rows, "
-            f"{settings.max_output_chars} characters).*"
-        )
-    return "\n".join(lines)
+        )[:limit]
+    return "\n".join([*lines, *body, notice(len(body))])
+
+
+def _format_schema(schema: DatabaseSchema, settings: DatabaseServerSettings, limit: int) -> str:
+    """The schema listing, cut at a line end to at most ``limit`` characters."""
+    text = schema.to_context()
+    if len(text) <= limit:
+        return text
+    notice = f"\n\n*Truncated: schema listing cut at {settings.max_output_chars} characters.*"
+    cut = text.rfind("\n", 0, max(limit - len(notice), 0))
+    return (text[: max(cut, 0)] + notice).strip()[:limit]
 
 
 def _auth_kwargs(settings: DatabaseServerSettings) -> dict[str, Any]:
@@ -206,7 +224,7 @@ def create_server(
         schema_cache.append(schema)
         return schema
 
-    async def run_validated(sql: str) -> str:
+    async def run_validated(sql: str, heading: str = "") -> str:
         if db_client is None:
             raise ToolError("No database configured")
         try:
@@ -222,7 +240,8 @@ def create_server(
             name = type(exc).__name__
             logger.warning("database_query query failed: %s", name)
             raise ToolError(_DB_ERROR_MESSAGES.get(name, "Query failed")) from None
-        return _format_rows(rows, truncated, settings)
+        room = settings.max_output_chars - len(heading)
+        return heading + _format_rows(rows, truncated, settings, room)
 
     # Over HTTP, every tool that runs caller SQL or calls the model has its own allowance.
     limited_tool = (
@@ -249,15 +268,8 @@ def create_server(
         """List the tables this connection can see, with their columns."""
         schema = await get_schema()
         if not schema.tables:
-            return "No tables found. Is the database connected?"
-        text = schema.to_context()
-        if len(text) <= settings.max_output_chars:
-            return text
-        cut = text.rfind("\n", 0, settings.max_output_chars)
-        return (
-            text[: max(cut, 0)]
-            + f"\n\n*Truncated: schema listing cut at {settings.max_output_chars} characters.*"
-        )
+            return "No tables found. Is the database connected?"[: settings.max_output_chars]
+        return _format_schema(schema, settings, settings.max_output_chars)
 
     if llm is None:
         return server
@@ -278,6 +290,16 @@ def create_server(
             raise ToolError("Generated SQL was refused by the read-only policy")
         return validated, schema
 
+    def sql_heading(title: str, sql: str, next_title: str) -> str:
+        """The generated SQL in full, or ``ToolError``: cut SQL can lose a condition."""
+        heading = f"**{title}:**\n```sql\n{sql}\n```\n\n**{next_title}:**\n"
+        if len(heading) + _NOTICE_CHARS > settings.max_output_chars:
+            raise ToolError(
+                "The generated SQL is too long to show in full within "
+                f"{settings.max_output_chars} characters. Ask a narrower question."
+            )
+        return heading
+
     @limited_tool(title="Answer a question with SQL", annotations=READ_ONLY)
     async def query_database(question: str) -> str:
         """Convert a natural language question to read-only SQL and run it.
@@ -288,8 +310,7 @@ def create_server(
             question: Natural language question (e.g., "How many users signed up last week?")
         """
         sql, _ = await generate(question)
-        table = await run_validated(sql)
-        return f"**Query:**\n```sql\n{sql}\n```\n\n**Results:**\n{table}"
+        return await run_validated(sql, sql_heading("Query", sql, "Results"))
 
     @limited_tool(title="Show SQL for a question", annotations=READ_ONLY)
     async def explain_query(question: str) -> str:
@@ -301,9 +322,9 @@ def create_server(
             question: Natural language question to convert to SQL.
         """
         sql, schema = await generate(question)
-        return (
-            f"**Generated SQL:**\n```sql\n{sql}\n```\n\n**Schema context:**\n{schema.to_context()}"
-        )
+        heading = sql_heading("Generated SQL", sql, "Schema context")
+        room = settings.max_output_chars - len(heading)
+        return heading + _format_schema(schema, settings, room)
 
     return server
 

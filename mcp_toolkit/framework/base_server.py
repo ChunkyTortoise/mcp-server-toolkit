@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import quote
@@ -40,8 +41,11 @@ def _tool_name(func: Callable, tool_kwargs: dict[str, Any]) -> str:
 
 
 def _is_error_result(result: Any) -> bool:
-    """True for the "Error..." string convention tools use to report failures."""
-    return isinstance(result, str) and result.startswith("Error")
+    """True for text that starts with the word "Error", how some tools report a failure.
+
+    Raising ``ToolError`` is better: the client then sees ``isError`` too.
+    """
+    return isinstance(result, str) and re.match(r"Error\b", result) is not None
 
 
 def _recorded(result: Any) -> Any:
@@ -498,7 +502,9 @@ class EnhancedMCP(MCPServer):
 
         return decorator
 
-    def auth_tool(self, auth: Any, required_scope: str = "", **tool_kwargs: Any) -> Callable:
+    def auth_tool(
+        self, auth: JWTAuth | APIKeyAuth, required_scope: str = "", **tool_kwargs: Any
+    ) -> Callable:
         """Decorator for tools requiring authentication and optional scope.
 
         Combines ``@mcp.tool()`` with ``@requires_scope(auth, scope)``. The

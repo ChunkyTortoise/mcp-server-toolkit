@@ -2,6 +2,7 @@
 
 Usage:
     uv run python scripts/cold_run.py            # clone from GitHub, as the README says
+    uv run python scripts/cold_run.py --branch B # clone branch B from GitHub, before a merge
     uv run python scripts/cold_run.py --local    # clone the commit checked out here instead
 
 The commands are read from README.md, so this fails when they stop working. The full test
@@ -14,6 +15,7 @@ import argparse
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,13 @@ def readme_commands(readme: str) -> list[str]:
     if block is None:
         raise SystemExit('README.md has no bash block under "Try it"')
     return [line for line in block[1].splitlines() if line.strip()]
+
+
+def on_branch(commands: list[str], branch: str | None) -> list[str]:
+    """The same commands, with the clone taking ``branch`` instead of the default branch."""
+    if branch is None:
+        return commands
+    return [c.replace("git clone ", f"git clone --branch {shlex.quote(branch)} ") for c in commands]
 
 
 def run(commands: list[str], home: Path, env: dict[str, str] | None = None) -> list[Step]:
@@ -57,7 +66,9 @@ def run(commands: list[str], home: Path, env: dict[str, str] | None = None) -> l
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
-    parser.add_argument("--local", action="store_true", help="clone this checkout's commit")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--local", action="store_true", help="clone this checkout's commit")
+    source.add_argument("--branch", help="clone this branch from GitHub")
     args = parser.parse_args()
     env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_FROZEN")}
     if args.local:
@@ -68,19 +79,21 @@ def main() -> None:
         }
     with tempfile.TemporaryDirectory(prefix="cold-run-") as folder:
         env["UV_CACHE_DIR"] = str(Path(folder) / "uv-cache")
-        commands = readme_commands((ROOT / "README.md").read_text())
+        env["UV_NO_CONFIG"] = "1"  # this machine's own uv settings are not a new user's
+        commands = on_branch(readme_commands((ROOT / "README.md").read_text()), args.branch)
         steps = run([*commands, "uv run pytest -q", "git log -1 --format=%h"], Path(folder), env)
     demo, suite, commit = steps[-3], steps[-2], steps[-1]
     if REFUSAL not in demo[2]:
         sys.exit(f"the example did not refuse the query:\n{demo[2]}")
     print(f"commit {commit[2].strip()} from {'this checkout' if args.local else REPO}")
     print(f"{time.strftime('%Y-%m-%d')}, {platform.platform()}, Python {platform.python_version()}")
-    print("empty folder, empty uv cache\n")
+    print("empty folder, empty uv cache, no user uv settings\n")
     for command, seconds, _ in steps[:-1]:
         print(f"{seconds:6.1f} s  {command}")
     print(f"\n{sum(s[1] for s in steps[:-2]):6.1f} s  to the refused DELETE")
     print(f"{sum(s[1] for s in steps[:-1]):6.1f} s  including the full test suite")
-    print(f"\n{demo[2].strip().splitlines()[-1]}\n{suite[2].strip().splitlines()[-1]}")
+    refused = next(line for line in demo[2].splitlines() if REFUSAL in line)
+    print(f"\n{refused}\n{suite[2].strip().splitlines()[-1]}")
 
 
 if __name__ == "__main__":

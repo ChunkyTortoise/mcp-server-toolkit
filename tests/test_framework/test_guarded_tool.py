@@ -434,6 +434,45 @@ async def test_tools_from_one_factory_are_told_apart_by_their_registered_name(de
     assert [s.attributes["tool.name"] for s in mcp.telemetry.spans] == ["first", "second"]
 
 
+async def test_text_that_only_begins_with_the_letters_error_is_a_normal_result():
+    mcp = EnhancedMCP("words")
+
+    @mcp.traced_tool()
+    async def lint() -> str:
+        return "Errors found: 0"
+
+    await MCPTestClient(mcp).call_tool("lint", {})
+    assert mcp.telemetry.spans[0].attributes["tool.outcome"] == "ok"
+
+
+async def test_a_rate_limited_tool_never_counts_against_a_guarded_tool():
+    """Its caller_id is free text, so its key must not be able to spell a guarded key."""
+    mcp = EnhancedMCP("shop")
+    checked: list[str] = []
+    check = mcp.rate_limiter.check
+
+    async def recording_check(key: str, max_calls: int, window: int) -> bool:
+        checked.append(key)
+        return await check(key=key, max_calls=max_calls, window=window)
+
+    mcp.rate_limiter.check = recording_check  # type: ignore[method-assign]
+
+    @mcp.guarded_tool(auth=JWTAuth(secret=SECRET), scope="orders:write", max_calls=2)
+    async def refund(token: str = "") -> str:
+        return "refunded"
+
+    @mcp.rate_limited_tool(name="guarded/shop", max_calls=2)
+    async def lookup(caller_id: str = "") -> str:
+        return "found"
+
+    client = MCPTestClient(mcp)
+    await client.call_tool("refund", {"token": mint()})
+    copied = checked[0].removeprefix("guarded/shop:")
+    await client.call_tool("guarded/shop", {"caller_id": copied})
+    assert checked[1] != checked[0]
+    assert await client.call_tool("refund", {"token": mint()}) == "refunded"
+
+
 @pytest.mark.parametrize("decorator", ["guarded", "rate_limited", "auth", "requires_scope"])
 async def test_audit_lines_carry_the_registered_name(decorator, caplog):
     mcp, auth = EnhancedMCP("orders"), JWTAuth(secret=SECRET)

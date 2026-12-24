@@ -1,10 +1,9 @@
-"""A2A (Agent-to-Agent) protocol compatibility layer for MCP servers.
+"""Experimental A2A (Agent-to-Agent) adapter for MCP servers.
 
-Allows MCP servers to expose themselves as A2A-compatible agents for
-discovery and interoperability in multi-vendor agent ecosystems.
+It maps an MCP server's tools to an A2A agent card and tasks, in process. It registers
+no HTTP routes and has not been tested against an independent A2A client (ADR-0007).
 
-This is an optional adapter -- MCP servers work without it.
-Enable when A2A interop is needed.
+MCP servers work without it.
 
 Streaming: yields Server-Sent Events (SSE) via `stream_task()`.
 Push notifications: POSTs status updates to a webhook URL after each state change.

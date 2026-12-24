@@ -27,3 +27,12 @@ def test_a_failing_command_stops_the_run(tmp_path):
 def test_each_command_starts_where_the_last_one_ended(tmp_path):
     steps = cold_run.run(["mkdir a && cd a", "pwd"], tmp_path)
     assert steps[1][2].strip().endswith("/a")
+
+
+def test_a_branch_is_cloned_from_the_same_address():
+    commands = ["git clone https://x.test/repo.git && cd repo", "uv sync"]
+    assert cold_run.on_branch(commands, "topic/one") == [
+        "git clone --branch topic/one https://x.test/repo.git && cd repo",
+        "uv sync",
+    ]
+    assert cold_run.on_branch(commands, None) == commands

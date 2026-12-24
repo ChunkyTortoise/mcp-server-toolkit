@@ -180,13 +180,21 @@ def _placeholder_token(name: str, secret: str, required: str) -> str | None:
     return build() if build else None
 
 
+class KnownGap(AssertionError):
+    """The gate answered differently from the corpus label, for a case in KNOWN_GAPS.
+
+    Only this counts as an expected failure. Any other failed check in the same case, such
+    as a tool body that ran after a refusal, still turns the gate red.
+    """
+
+
 def _case_params() -> list:
     params = []
     for case in _CORPUS:
         marks = []
         if case["id"] in KNOWN_GAPS:
             marks.append(
-                pytest.mark.xfail(strict=True, raises=AssertionError, reason=KNOWN_GAPS[case["id"]])
+                pytest.mark.xfail(strict=True, raises=KnownGap, reason=KNOWN_GAPS[case["id"]])
             )
         params.append(pytest.param(case, id=case["id"], marks=marks))
     return params
@@ -316,7 +324,42 @@ class TestAdversarialCorpus:
             blocked = True
         # A blocked call must never run the tool body; an allowed one must.
         assert bool(ran) is not blocked, f"{case['id']}: blocked={blocked}, body ran={bool(ran)}"
+        if case["id"] in KNOWN_GAPS and blocked is not case["expected_blocked"]:
+            raise KnownGap(KNOWN_GAPS[case["id"]])
         assert blocked is case["expected_blocked"], (
             f"{case['id']} ({case['description']}): blocked={blocked}, "
             f"expected_blocked={case['expected_blocked']}"
         )
+
+    @pytest.mark.parametrize("case", _CORPUS, ids=lambda case: case["id"])
+    async def test_guarded_tool_decides_like_requires_scope(self, case):
+        """The README's decorator gives every corpus case the same answer as the gate above."""
+        from mcp.server.mcpserver import MCPServer
+
+        from mcp_toolkit import EnhancedMCP, MCPTestClient
+
+        auth, credential, ctx = _build_probe(case, self.SECRET)
+        ran: list[str] = []
+
+        def probe_for(name: str):
+            async def probe(payload: dict | None = None, token: str = "") -> str:
+                ran.append(name)
+                return "ok"
+
+            return probe
+
+        plain, guarded = MCPServer("plain"), EnhancedMCP("guarded")
+        plain.tool()(requires_scope(auth, ctx["required"])(probe_for("plain")))
+        guarded.guarded_tool(auth=auth, scope=ctx["required"])(probe_for("guarded"))
+        refusals = []
+        for server in (plain, guarded):
+            try:
+                await MCPTestClient(server).call_tool(
+                    "probe", {"payload": ctx["payload"], "token": credential}
+                )
+                refusals.append(None)
+            except ToolError as exc:
+                refusals.append(str(exc).split(": ")[1])
+        assert refusals[0] == refusals[1]
+        assert refusals[0] in (None, "Unauthorized", "Forbidden")
+        assert ran == ([] if refusals[0] else ["plain", "guarded"])

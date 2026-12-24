@@ -649,3 +649,65 @@ def test_new_settings_come_last_so_positional_callers_keep_working():
 
     names = [field.name for field in dataclasses.fields(DatabaseServerSettings)]
     assert names[3:6] == ["http", "jwks_uri", "jwt_secret"]
+
+
+class TestOutputLimitCoversTheWholeReply:
+    """max_output_chars is a promise about the reply, notices and headings included."""
+
+    @staticmethod
+    def _client(mock_db, limit: int) -> MCPTestClient:
+        for i in range(60):
+            mock_db.add_table(
+                f"table_{i:02d}",
+                columns=[{"column_name": "body", "data_type": "text", "is_nullable": "YES"}],
+                rows=[{"body": f"{i}-" + "x" * 40} for _ in range(20)],
+            )
+        settings = DatabaseServerSettings(max_rows=20, max_output_chars=limit)
+        return MCPTestClient(create_server(settings, mock_db, llm=MockLLMProvider({"table_01": "SELECT * FROM table_01"})))
+
+    @pytest.mark.parametrize("limit", [1, 20, 60, 100, 150, 300, 700, 1_000, 1_001])
+    @pytest.mark.parametrize(
+        ("tool", "arguments"),
+        [
+            ("run_sql", {"sql": "SELECT * FROM table_01"}),
+            ("list_tables", {}),
+        ],
+    )
+    async def test_reply_is_never_longer_than_the_limit(self, mock_db, tool, arguments, limit):
+        reply = await self._client(mock_db, limit).call_tool(tool, arguments)
+        assert 0 < len(reply) <= limit
+
+    @pytest.mark.parametrize("limit", [1, 20, 60, 100, 150, 180, 200, 300, 700, 1_000, 1_001])
+    @pytest.mark.parametrize("tool", ["query_database", "explain_query"])
+    async def test_generated_sql_is_shown_whole_or_the_call_fails(self, mock_db, tool, limit):
+        client = self._client(mock_db, limit)
+        result = await client.call_tool_result(tool, {"question": "show table_01"})
+        reply = result.content[0].text
+        if limit < 180:
+            assert result.is_error and "too long to show" in reply
+            assert "table_01" not in reply
+        else:
+            assert not result.is_error
+            assert "```sql\nSELECT * FROM table_01\n```" in reply
+            assert 0 < len(reply) <= limit
+
+    async def test_sql_too_long_to_show_is_not_run(self, mock_db):
+        ran = []
+
+        async def fetch_bounded(sql, max_rows):
+            ran.append(sql)
+            return [], False
+
+        client = self._client(mock_db, 150)
+        mock_db.fetch_bounded = fetch_bounded
+        result = await client.call_tool_result("query_database", {"question": "show table_01"})
+        assert result.is_error
+        assert ran == []
+
+    async def test_a_cut_reply_still_says_it_was_cut(self, mock_db):
+        client = self._client(mock_db, 700)
+        rows = await client.call_tool("run_sql", {"sql": "SELECT * FROM table_01"})
+        tables = await client.call_tool("list_tables", {})
+        assert rows.endswith("(limits: 20 rows, 700 characters).*")
+        assert rows.count("1-xxx") == int(rows.split("showing ")[1].split()[0]) > 0
+        assert tables.endswith("*Truncated: schema listing cut at 700 characters.*")
