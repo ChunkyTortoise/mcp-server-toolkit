@@ -28,7 +28,7 @@ npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name
 
 ## A cold run
 
-[`scripts/cold_run.py`](../scripts/cold_run.py) reads the commands from the README, runs them in an empty folder with an empty uv cache, and times them. [The run on 2026-12-23](assets/cold-run-2026-12-23.txt) cloned this branch from GitHub on an Apple M4. It took 41.8 seconds to the refused `DELETE` and 87.5 seconds with the full test suite. Most of that is downloading packages, so it varies: a run earlier that day took 32.0 seconds. That commit had 1425 passing tests; the count has grown since.
+[`scripts/cold_run.py`](../scripts/cold_run.py) reads the commands from the README, runs them in an empty folder with an empty uv cache, and times them. [The run on 2026-12-23](assets/cold-run-2026-12-23.txt) cloned this branch from GitHub on an Apple M4. It took 33.0 seconds to the refused `DELETE` and 68.6 seconds with the full test suite. Most of the first figure is downloading packages, so it varies. Its commit, `920ef78`, had 1703 passing tests; a later commit can have more.
 
 ## How it's evaluated
 

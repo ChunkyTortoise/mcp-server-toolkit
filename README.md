@@ -40,7 +40,7 @@ isError: Error executing tool run_sql: Query refused: only one read-only stateme
 | 3 |
 ```
 
-Starting from an empty folder and an empty uv cache, that took [41.8 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1703 passed, 38 skipped, 6 xfailed`.
+Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1703 passed, 38 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
