@@ -261,3 +261,45 @@ async def test_rate_buckets_separate_issuers_and_subject_client_namespaces(ident
         await invoke(identities[0], "rotated-caller")
     for span, identity in zip(server.telemetry.spans, [*identities, identities[0]]):
         assert span.attributes["mcp.subject"] == _hash_id(identity[1] or identity[2])
+
+
+async def test_a_caller_argument_never_counts_against_a_verified_caller():
+    """The same text as an argument and as a verified identity must name two buckets."""
+    from mcp_toolkit.framework.base_server import EnhancedMCP
+    from mcp_toolkit.framework.rate_limiter import RateLimiter
+    from mcp_toolkit.framework.testing import MCPTestClient
+
+    limiter = RateLimiter()
+    keys: list[str] = []
+    check = limiter.check
+
+    async def recording_check(key: str, max_calls: int, window: int) -> bool:
+        keys.append(key)
+        return await check(key=key, max_calls=max_calls, window=window)
+
+    limiter.check = recording_check  # type: ignore[method-assign]
+    server = EnhancedMCP("orders", rate_limiter=limiter)
+
+    @server.rate_limited_tool(max_calls=1)
+    async def read(caller_id: str = "") -> str:
+        return "ok"
+
+    access = AccessToken(
+        token="context-only", client_id="c", subject="alice", scopes=[], claims={"iss": "issuer"}
+    )
+
+    async def verified_call() -> str:
+        reset = auth_context_var.set(AuthenticatedUser(access))
+        try:
+            return await MCPTestClient(server).call_tool("read", {})
+        finally:
+            auth_context_var.reset(reset)
+
+    assert await verified_call() == "ok"
+    await limiter.reset_all()
+    parts = keys[0].split(":")
+    for start in range(len(parts)):
+        await MCPTestClient(server).call_tool_result(
+            "read", {"caller_id": ":".join(parts[start:])}
+        )
+    assert await verified_call() == "ok"
