@@ -6,7 +6,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Breaking Changes
 
-- The `email`, `calendar`, `crm_ghl` and `gemini_embedding` servers moved out of the package to `examples/servers/`. Import them as `examples.servers.<name>` from a checkout. Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`), the `gmail` and `gcal` extras and `mcp_toolkit.framework.demo_mode` are gone. They start on mock data, so they are examples, not part of the library.
+- The `email`, `calendar`, `crm_ghl` and `gemini_embedding` servers moved out of the package to `examples/servers/`. Import them as `examples.servers.<name>` from a checkout. Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`), the `gmail` and `gcal` extras and `mcp_toolkit.framework.demo_mode` are gone. They start on mock data, so they are examples, not part of the library. Run from a checkout, they exit with an error when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set.
 - Python 3.11.5 is now the minimum. The `soupsieve` releases that fix the CSS selector denial-of-service advisories do not support older versions, and the web scraping server passes a caller's selector to that library.
 - `database_query`: the module-level `mcp` server and `configure()` are gone. Build a server with `create_server(DatabaseServerSettings(...), db_client, llm=None)`. `DefaultLLMProvider` is removed and `SQLGenerator(llm=...)` requires a provider: `query_database` and `explain_query` are registered only when an explicit `llm` is passed.
 - `database_query`: the server always validates as Postgres (the client it ships with); there is no `dialect` setting. Schema inspection reads columns with one fixed query and needs `table_schema` and `table_name` in each `information_schema.columns` row.
@@ -14,7 +14,6 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `JWTAuth`, `JWTTokenVerifier` and the gateway refuse an HS256 secret shorter than 32 bytes with `ValueError` (RFC 7518 section 3.2); the gateway CLI exits 2 on a short `MCP_JWT_SECRET`. Use `python -c 'import secrets; print(secrets.token_hex(32))'`.
 - `OAuthAuth` is no longer exported from `mcp_toolkit` or `mcp_toolkit.framework`; import it from `mcp_toolkit.framework.auth` if a test still needs the stub.
-- The `mcp-toolkit-email`, `-calendar`, `-crm-ghl` and `-embedding` console scripts exit with an error when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set (`-embedding` runs on the real client when `GEMINI_API_KEY` is set). Importing the server modules and calling their tools still uses the mock.
 
 - `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
 - `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
@@ -54,7 +53,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - `query_database` and `explain_query`, which call a model, now have the same per-caller limit over HTTP as `run_sql`. Only servers built with an `llm` have these tools.
 - `MCP_DB_MAX_RESULT_BYTES` counts UTF-8 bytes. It used to count characters, so text outside ASCII could pass it by up to four times.
 - The database server's character limit now covers the whole reply. The notice about a cut result, the SQL shown by `query_database` and the schema shown by `explain_query` used to come on top of it. `query_database` and `explain_query` show the generated SQL in full or fail with `ToolError`; `query_database` then runs nothing.
-- `traced_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name. The name is percent-encoded in rate-limit keys, so no two tools can share one.
+- `traced_tool`, `cached_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name. The name is percent-encoded in rate-limit keys, so no two tools can share one. `requires_scope(auth, scope, tool_name=...)` sets the name for its audit lines when the tool is registered under another name than its function.
 - Only text that starts with the word `Error` counts as a failed call. `Errors found: 0` no longer does.
 - The database example runs its SQL on an in-memory SQLite table. It used to return the same three rows for any query.
 - Messages about a missing package now say how to install it from a checkout. They used to name `pip install mcp-server-toolkit[...]`, which installs the old 0.1.0 preview from PyPI.

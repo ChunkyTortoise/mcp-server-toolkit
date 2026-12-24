@@ -46,7 +46,7 @@ workflow has already passed. Pick one before publishing:
 - [ ] `origin/main` contains the full `0.4.0` line (mcp 2.x migration: PRs #73, #74, #75; docs
       release line: #76).
 - [ ] Gates green on the release commit: `pytest tests/` with the coverage floor,
-      `ruff check mcp_toolkit tests`, `pyright mcp_toolkit`, `python evals/run_evals.py`.
+      `ruff check mcp_toolkit tests examples/servers`, `pyright mcp_toolkit examples/servers`, `python evals/run_evals.py`.
 - [ ] `python scripts/check_claims.py --check` passes, and every claim that changes at publish
       time is ready to refresh.
 - [ ] `CHANGELOG.md` describes what actually ships in this version.

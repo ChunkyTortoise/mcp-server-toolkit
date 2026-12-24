@@ -364,7 +364,9 @@ def is_published(claim: dict, tokens: set[str], text: str) -> bool:
     such as "40 of 45 cases", which the lexical scanner never emits, from being
     skipped as unpublished.
     """
-    return any(normalise(token) in tokens or contains_value(token, text) for token in claim["match"])
+    return any(
+        normalise(token) in tokens or contains_value(token, text) for token in claim["match"]
+    )
 
 
 def published_tokens(ledger: dict) -> set[str]:
@@ -433,7 +435,9 @@ def check_sums(ledger: dict, claims: list[dict]) -> list[Problem]:
         total = leading_int(by_id[entry["total"]]["value"])
         parts = [leading_int(by_id[i]["value"]) for i in entry["parts"]]
         if total is None or any(part is None for part in parts):
-            problems.append(Problem("FAIL", where, "a total or part value is not a leading integer"))
+            problems.append(
+                Problem("FAIL", where, "a total or part value is not a leading integer")
+            )
             continue
         if sum(p for p in parts if p is not None) != total:
             listed = " + ".join(f"{i}={p}" for i, p in zip(entry["parts"], parts))

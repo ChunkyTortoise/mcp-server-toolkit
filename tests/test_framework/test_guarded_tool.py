@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import threading
 import time
@@ -401,6 +402,30 @@ async def test_a_rate_limited_tool_never_counts_against_a_guarded_tool():
     await client.call_tool("guarded/shop", {"caller_id": copied})
     assert checked[1] != checked[0]
     assert await client.call_tool("refund", {"token": mint()}) == "refunded"
+
+
+@pytest.mark.parametrize("decorator", ["guarded", "rate_limited", "auth", "requires_scope"])
+async def test_audit_lines_carry_the_registered_name(decorator, caplog):
+    mcp, auth = EnhancedMCP("orders"), JWTAuth(secret=SECRET)
+
+    async def body(token: str = "", caller_id: str = "a") -> str:
+        return "done"
+
+    {
+        "guarded": mcp.guarded_tool(auth=auth, scope="orders:write", name="refund"),
+        "rate_limited": mcp.rate_limited_tool(max_calls=1, name="refund"),
+        "auth": mcp.auth_tool(auth, required_scope="orders:write", name="refund"),
+        "requires_scope": lambda func: mcp.tool(name="refund")(
+            requires_scope(auth, "orders:write", tool_name="refund")(func)
+        ),
+    }[decorator](body)
+    client = MCPTestClient(mcp)
+    with caplog.at_level(logging.INFO, logger="mcp_toolkit.auth.audit"):
+        for _ in range(2):
+            await client.call_tool_result("refund", {"token": mint(scope="orders:read")})
+    lines = [json.loads(r.message) for r in caplog.records if r.name == "mcp_toolkit.auth.audit"]
+    # The line about the credential itself is written before any tool is known.
+    assert {line["tool"] for line in lines if line["event"] != "jwt.accepted"} == {"refund"}
 
 
 async def load_order(order_id: str) -> str:

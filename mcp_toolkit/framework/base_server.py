@@ -508,7 +508,7 @@ class EnhancedMCP(MCPServer):
 
         def decorator(func: Callable) -> Callable:
             tool_name = _tool_name(func, tool_kwargs)
-            guarded = requires_scope(auth, required_scope)(func)
+            guarded = requires_scope(auth, required_scope, tool_name=tool_name)(func)
 
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:

@@ -39,7 +39,7 @@ npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name
 | **SDK stdio round trip** | Starts two examples as child processes over MCP: the basic server returns a result, and the database server returns rows, then refuses the hidden `DELETE` ([`test_stdio_transport.py`](../tests/test_stdio_transport.py)) | Part of the test suite |
 | **Five gates** | Schema, security, semantic, scale and safety suites ([`tests/gates/`](../tests/gates/)) | Part of the test suite |
 | **Adversarial corpus** | Structure checks on the corpus ([`test_corpus.py`](../tests/adversarial/test_corpus.py)); every case dispatched through the real gate, outcome compared with `expected_blocked`, 5 known gaps pinned as strict xfail; every case again through `guarded_tool`, which must answer the same ([`test_gate_safety.py`](../tests/gates/test_gate_safety.py)) | Part of the test suite |
-| **Lint and types** | `ruff check mcp_toolkit tests` with a pinned rule set, then `pyright` on `mcp_toolkit` | Every CI run; a weekly [lint canary](../.github/workflows/lint-canary.yml) tries the newest ruff without blocking |
+| **Lint and types** | `ruff check mcp_toolkit tests examples/servers` with a pinned rule set, then `pyright` on `mcp_toolkit` and `examples/servers` | Every CI run; a weekly [lint canary](../.github/workflows/lint-canary.yml) tries the newest ruff without blocking |
 | **Routing evals** | `python evals/run_evals.py`: multi-LLM routing cases run through the production `query_cheap` and `query_best` tools with stub providers (no API key), including a recovery-after-outage case | Every CI run |
 | **Wheel check** | Builds the wheel and sdist, installs the wheel into a clean venv, imports `EnhancedMCP`, boots the installed gateway and compares an SDK client transcript with the committed one | Every CI run |
 | **Postgres integration** | Reads, refusals and limits against a `postgres:16` service container through a read-only role ([`test_postgres_client.py`](../tests/test_database_query/test_postgres_client.py), [`test_database_http.py`](../tests/test_database_http.py)); the job fails if any test is skipped | Every CI run, `integration` job |
@@ -50,8 +50,8 @@ Run the same checks locally:
 
 ```bash
 uv sync --frozen                             # pytest, ruff, pinned pyright
-uv run ruff check mcp_toolkit tests
-uv run pyright mcp_toolkit
+uv run ruff check mcp_toolkit tests examples/servers
+uv run pyright mcp_toolkit examples/servers
 uv run pytest tests/ -q --cov=mcp_toolkit    # CI also enforces the coverage floor in Results
 uv run python evals/run_evals.py
 
@@ -70,7 +70,7 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the token and scope gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-12-23 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
 | SQL statements the read-only check must refuse, and look-alikes it must allow | **118 of 118 refused**, **19 of 19 allowed** | 137 | [`sql_corpus.jsonl`](../tests/adversarial/sql_corpus.jsonl) | 2026-12-23 | none | n/a | `uv run pytest tests/adversarial/test_sql_corpus.py -q` |
-| Test suite | **1690 passed**, **38 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1734** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
+| Test suite | **1700 passed**, **38 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1744** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
 | Line coverage of `mcp_toolkit` | **92%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](../tests/) | 2026-12-23 | none | CI floor in [`ci.yml`](../.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Behavior checks with stub providers: multi-LLM routing, cache, A2A, rate limits | **29/29** | 29 | [`evals/`](../evals/) | 2026-12-23 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](../evals/quality/) | 2026-12-06 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |

@@ -41,7 +41,9 @@ async def transcript(url: str, bearer: str) -> list[str]:
             async with streamable_http_client(url, http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    lines.append(f"initialize: ok, session id issued: {bool(session_ids and session_ids[0])}")
+                    lines.append(
+                        f"initialize: ok, session id issued: {bool(session_ids and session_ids[0])}"
+                    )
                     tools = (await session.list_tools()).tools
                     lines.append("tools: " + ", ".join(sorted(tool.name for tool in tools)))
                     for name in ("get_order", "cancel_order"):

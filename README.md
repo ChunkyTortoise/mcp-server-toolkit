@@ -40,7 +40,7 @@ isError: Error executing tool run_sql: Query refused: only one read-only stateme
 | 3 |
 ```
 
-Starting from an empty folder and an empty uv cache, that took [41.8 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1690 passed, 38 skipped, 6 xfailed`.
+Starting from an empty folder and an empty uv cache, that took [41.8 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1700 passed, 38 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -72,7 +72,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_toolkit import EnhancedMCP, JWTAuth, MCPTestClient
 
 SECRET = "replace-with-a-32-byte-or-longer-secret"
-auth = JWTAuth(secret=SECRET)  # HS256; RS256 with jwks_uri=...
+auth = JWTAuth(secret=SECRET, audience="orders")  # HS256; RS256: swap secret for jwks_uri
 mcp = EnhancedMCP("orders")
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
@@ -81,7 +81,7 @@ async def get_order(order_id: str, token: str = "") -> str:
 
 async def main():
     client = MCPTestClient(mcp)  # in-process MCP dispatch, no transport
-    claims = {"sub": "agent-1", "scope": "orders:read", "exp": 4102444800}
+    claims = {"sub": "agent-1", "aud": "orders", "scope": "orders:read", "exp": 4102444800}
     token = jwt.encode(claims, SECRET, algorithm="HS256")
     print(await client.call_tool("get_order", {"order_id": "42", "token": token}))
     try:
@@ -92,7 +92,7 @@ async def main():
 asyncio.run(main())
 ```
 
-The first call prints `order 42: shipped`. The forged one prints `Error executing tool get_order: Unauthorized: malformed token`. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
+The first call prints `order 42: shipped`. The forged one prints `Error executing tool get_order: Unauthorized: malformed token`. `audience` is what makes it refuse a token made for another server. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
 
 This example passes the token as an argument, so the model can see it. Use that for local tools only. Over HTTP the server reads the token from the request header, and the tool needs no token argument. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally).
 
@@ -100,7 +100,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1690 passed**, **38 skipped**, **6 xfailed** | 2026-12-23 |
+| Test suite | **1700 passed**, **38 skipped**, **6 xfailed** | 2026-12-23 |
 | Token and scope cases where the answer matches the label | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
 | SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |
 | Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
