@@ -52,7 +52,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - Messages about a missing package now say how to install it from a checkout. They used to name `pip install mcp-server-toolkit[...]`, which installs the old 0.1.0 preview from PyPI.
 - A tool that returns text starting with `Error` is now recorded as a failed call (`tool.outcome=error`, `tool.success=false`). Before, the span said `ok`, while `cached_tool` already treated the same text as a failure.
 - Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited.
-- A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. Decorate the original function instead.
+- A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. The same rule covers a function registered with the SDK's own `@mcp.tool()`. Register each function through one decorator.
 - `cached_tool` no longer caches a result that starts with `Error`. Before, `query_cheap` stored `Error: No cheap providers available.` for 300 s, so an identical call after providers recovered still returned the error. The routing eval pinned as `cheap-xfail-01` is now the passing case `cheap-recovery-01` (29/29), and `TestQueryCheapErrorsNotCached` covers it.
 
 ### Security
