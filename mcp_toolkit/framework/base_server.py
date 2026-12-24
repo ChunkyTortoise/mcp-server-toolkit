@@ -7,6 +7,7 @@ import inspect
 import logging
 from dataclasses import dataclass
 from typing import Any, Callable
+from urllib.parse import quote
 
 from mcp.server.mcpserver import Context, MCPServer
 
@@ -17,6 +18,7 @@ from mcp_toolkit.framework.auth import (
     _audit,
     _hash_id,
     _refusal_reason,
+    refuse_resolvers,
 )
 from mcp_toolkit.framework.caching import (
     CacheLayer,
@@ -241,6 +243,9 @@ class EnhancedMCP(MCPServer):
         limit. A call refused for identity or scope does not spend it. The count is kept
         per process unless the server was built with a Redis-backed ``rate_limiter``.
         Signed tokens that name no subject or client share one allowance per issuer.
+
+        A function with ``Resolve(...)`` parameters raises ``ValueError``: the SDK runs
+        resolvers before this decorator can check the caller. Load the value in the body.
         """
         if not scope:
             raise ValueError("guarded_tool needs a scope; use traced_tool for an open tool")
@@ -251,6 +256,7 @@ class EnhancedMCP(MCPServer):
 
         def decorator(func: Callable) -> Callable:
             tool_name = tool_kwargs.get("name") or func.__name__
+            refuse_resolvers(func)
             signature = inspect.signature(func)
             if auth is not None and not set(_CREDENTIAL_ARGUMENTS) & set(signature.parameters):
                 raise ValueError(
@@ -281,14 +287,21 @@ class EnhancedMCP(MCPServer):
 
         return decorator
 
+    def _rate_key(self, kind: str, tool_name: str, caller: str) -> str:
+        """Bucket for one caller of one tool on this server.
+
+        ``kind`` says which decorator counts and how far ``caller`` can be trusted. The
+        names are encoded, so only ``caller`` can hold ":" or "/", and it comes last:
+        whatever text a caller picks, the key stays in its own kind, server and tool.
+        """
+        return f"{kind}/{quote(self.name, safe='')}:{quote(tool_name, safe='')}:{caller}"
+
     async def _spend_call(
         self, tool_name: str, caller: _Caller, max_calls: int, window_seconds: int
     ) -> None:
         """Count one call against ``caller``, or raise ``RateLimited``."""
-        # rate_limited_tool keys start with a function name and can end in text the caller
-        # picks. No function name contains "/", so those keys never reach this bucket.
         allowed = await self._rate_limiter.check(
-            key=f"guarded/{self.name}:{tool_name}:{caller.rate_key}",
+            key=self._rate_key("guarded", tool_name, caller.rate_key),
             max_calls=max_calls,
             window=window_seconds,
         )
@@ -336,6 +349,8 @@ class EnhancedMCP(MCPServer):
         Arguments may be JSON values, tuples, pydantic models, enums, bytes, dates,
         datetimes, decimals and UUIDs. With any other type, such as ``SecretStr``, the
         call runs uncached, and the first such call of each tool logs a warning.
+        The same goes for a result that is not plain JSON, such as a pydantic model, when
+        the cache is a ``RedisCache``: a hit could not return what the call returned.
 
         Usage:
             @mcp.cached_tool(ttl=600)
@@ -379,7 +394,16 @@ class EnhancedMCP(MCPServer):
                     # Tools report failures as "Error..." strings. Caching one would
                     # replay a transient failure for the whole TTL after recovery.
                     if cache_key and not _is_error_result(result):
-                        await self._cache.set(cache_key, result, ttl=ttl)
+                        if self._cache.replays_exactly(result):
+                            await self._cache.set(cache_key, result, ttl=ttl)
+                        elif not warned:
+                            logger.warning(
+                                "cached_tool(%s) ran uncached: a %s result is not plain JSON, "
+                                "so this cache cannot return it unchanged",
+                                tool_name,
+                                type(result).__name__,
+                            )
+                            warned = True
                     return result
 
             wrapper.__wrapped__ = func
@@ -395,7 +419,8 @@ class EnhancedMCP(MCPServer):
         """Decorator for tools with per-caller rate limiting.
 
         Verified HTTP identity takes precedence over caller-supplied arguments.
-        Local calls fall back to caller_id, client_id or user_id arguments.
+        Local calls fall back to caller_id, client_id or user_id arguments. The two are
+        counted apart, and so is each server that shares one ``rate_limiter``.
 
         Usage:
             @mcp.rate_limited_tool(max_calls=10, window_seconds=60)
@@ -425,9 +450,11 @@ class EnhancedMCP(MCPServer):
                             "Pass one of those kwargs to get per-caller limiting.",
                             func.__name__,
                         )
-                    rate_key = f"{func.__name__}:{caller_id}"
+                    rate_key = self._rate_key("limited/argument", func.__name__, str(caller_id))
                     if verified is not None:
-                        rate_key = f"{func.__name__}:{verified.rate_key}"
+                        rate_key = self._rate_key(
+                            "limited/verified", func.__name__, verified.rate_key
+                        )
                     allowed = await self._rate_limiter.check(
                         key=rate_key,
                         max_calls=max_calls,

@@ -30,10 +30,13 @@ then scope, then the rate limit, then runs the tool.
   the tool instead of opening it.
 - The allowance is keyed by server, tool, a hash of the issuer and a hash of the subject.
   Two issuers may both have a user called `42`.
+- A function with `Resolve(...)` parameters is refused at registration. The SDK fills them
+  before it calls the tool, so before any of these checks.
 - Caching is not part of it. A cached answer would skip the check that decides who may
   see it, which is also why `cached_tool` refuses authenticated calls.
 
-`auth_tool`, `rate_limited_tool`, `cached_tool` and `traced_tool` behave as before.
+`rate_limited_tool`, `cached_tool` and `traced_tool` still run resolvers first, because
+they do not decide who may call. `auth_tool` refuses them too.
 
 ## What this does not do
 
