@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from mcp_toolkit.framework.base_server import EnhancedMCP
-from mcp_toolkit.framework.demo_mode import require_real_client_or_demo
-from mcp_toolkit.servers.crm_ghl.field_mapper import GHLFieldMapper
+
+from ..demo_mode import require_real_client_or_demo
+from .field_mapper import GHLFieldMapper
 
 mcp = EnhancedMCP("crm-ghl")
 
@@ -200,10 +201,10 @@ async def create_opportunity(
 
 def main() -> None:
     require_real_client_or_demo(
-        "mcp-toolkit-crm-ghl",
+        "examples.servers.crm_ghl.server",
         using_mock=isinstance(_client, MockGHLClient),
         how_to_configure=(
-            "No real GoHighLevel client ships with the toolkit; implement the GHLClient "
+            "This example has no real GoHighLevel client; implement the GHLClient "
             "protocol and call configure(client=...) in your own server module."
         ),
     )

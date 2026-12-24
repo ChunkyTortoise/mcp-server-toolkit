@@ -2,10 +2,10 @@
 
 import pytest
 
+from examples.servers.crm_ghl.field_mapper import GHLField, GHLFieldMapper
+from examples.servers.crm_ghl.server import MockGHLClient, configure
+from examples.servers.crm_ghl.server import mcp as crm_mcp
 from mcp_toolkit.framework.testing import MCPTestClient
-from mcp_toolkit.servers.crm_ghl.field_mapper import GHLField, GHLFieldMapper
-from mcp_toolkit.servers.crm_ghl.server import MockGHLClient, configure
-from mcp_toolkit.servers.crm_ghl.server import mcp as crm_mcp
 
 
 @pytest.fixture

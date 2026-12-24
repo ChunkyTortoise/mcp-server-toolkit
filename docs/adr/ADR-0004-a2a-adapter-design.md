@@ -77,7 +77,7 @@ accessible across multiple server instances.
 
 ### Rationale
 
-- **Tasks are short-lived**: All 9 pre-built servers execute tool calls synchronously and
+- **Tasks are short-lived**: All pre-built servers execute tool calls synchronously and
   return within milliseconds. No task is in-flight long enough to need durable storage.
 - **No cross-instance requirement**: The toolkit is designed for single-instance deployments
   where one MCP server handles one agent session. Cross-instance task lookup has no current
@@ -108,7 +108,7 @@ over a Server-Sent Events connection.
 
 ### Rationale
 
-- **No server produces incremental output**: All 9 pre-built servers compute a complete
+- **No server produces incremental output**: All pre-built servers compute a complete
   result synchronously (LLM call, DB query, web scrape). There is no partial output to
   stream.
 - **SSE requires FastAPI/Starlette integration**: Adding streaming would require wiring

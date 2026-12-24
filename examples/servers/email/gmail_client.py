@@ -1,6 +1,6 @@
 """GmailEmailClient: production Gmail client via Google API (OAuth 2.0).
 
-Requires: pip install mcp-server-toolkit[gmail]
+Requires: uv pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
   google-api-python-client>=2.100
   google-auth-httplib2>=0.2
   google-auth-oauthlib>=1.2
@@ -11,8 +11,8 @@ OAuth scopes required:
 
 Usage:
     from google.oauth2.credentials import Credentials
-    from mcp_toolkit.servers.email.gmail_client import GmailEmailClient
-    from mcp_toolkit.servers.email import server as email_server
+    from examples.servers.email.gmail_client import GmailEmailClient
+    from examples.servers.email import server as email_server
 
     creds = Credentials.from_authorized_user_file("token.json")
     client = GmailEmailClient(credentials=creds)
@@ -44,7 +44,8 @@ class GmailEmailClient:
             from googleapiclient.discovery import build  # pyright: ignore[reportMissingImports]
         except ImportError as exc:
             raise ImportError(
-                "Install google-api-python-client: pip install mcp-server-toolkit[gmail]"
+                "The Google client is not installed. Run: uv pip install "
+                "google-api-python-client google-auth-httplib2 google-auth-oauthlib"
             ) from exc
         return build("gmail", "v1", credentials=self.credentials)
 

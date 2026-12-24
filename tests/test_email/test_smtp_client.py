@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from mcp_toolkit.servers.email.smtp_client import SMTPEmailClient
+from examples.servers.email.smtp_client import SMTPEmailClient
 
 INTEGRATION = os.environ.get("INTEGRATION") == "1"
 

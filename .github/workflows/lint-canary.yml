@@ -25,7 +25,7 @@ jobs:
       - name: Report the version under test
         run: ruff --version
       - name: Check with the project rule set
-        run: ruff check mcp_toolkit tests
+        run: ruff check mcp_toolkit tests examples/servers
       - name: Check with the newest ruff defaults (informational only)
         continue-on-error: true
-        run: ruff check --isolated --statistics mcp_toolkit tests
+        run: ruff check --isolated --statistics mcp_toolkit tests examples/servers

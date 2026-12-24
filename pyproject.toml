@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mcp-server-toolkit"
 version = "0.4.0"
-description = "Opt-in MCP tool decorators for the MCP SDK MCPServer (mcp 2.x): JWT/JWKS auth, read-only SQL allowlist, TTL caching, rate limits, OpenTelemetry spans, a streamable-HTTP gateway command, and 9 pre-built servers"
+description = "Opt-in MCP tool decorators for the MCP SDK MCPServer (mcp 2.x): JWT/JWKS auth, read-only SQL allowlist, TTL caching, rate limits, OpenTelemetry spans, a streamable-HTTP gateway command, and pre-built servers"
 readme = "README.md"
 requires-python = ">=3.11.5"
 license = "MIT"
@@ -40,10 +40,6 @@ mcp-toolkit-db = "mcp_toolkit.servers.database_query.server:main"
 mcp-toolkit-web = "mcp_toolkit.servers.web_scraping.server:main"
 mcp-toolkit-files = "mcp_toolkit.servers.file_processing.server:main"
 mcp-toolkit-analytics = "mcp_toolkit.servers.analytics.server:main"
-mcp-toolkit-email = "mcp_toolkit.servers.email.server:main"
-mcp-toolkit-calendar = "mcp_toolkit.servers.calendar.server:main"
-mcp-toolkit-crm-ghl = "mcp_toolkit.servers.crm_ghl.server:main"
-mcp-toolkit-embedding = "mcp_toolkit.servers.gemini_embedding.server:main"
 mcp-toolkit-multi-llm = "mcp_toolkit.servers.multi_llm.server:main"
 mcp-toolkit-gateway = "mcp_toolkit.gateway.app:main"
 
@@ -58,16 +54,6 @@ telemetry = [
     "opentelemetry-api>=1.45.2",
     "opentelemetry-sdk>=1.20",
     "opentelemetry-exporter-otlp-proto-http>=1.20",
-]
-gmail = [
-    "google-api-python-client>=2.100",
-    "google-auth-httplib2>=0.2",
-    "google-auth-oauthlib>=1.4.1",
-]
-gcal = [
-    "google-api-python-client>=2.100",
-    "google-auth-httplib2>=0.2",
-    "google-auth-oauthlib>=1.4.1",
 ]
 all = [
     "mcp-server-toolkit[database]",
@@ -100,7 +86,7 @@ dev = [
 
 [tool.pyright]
 pythonVersion = "3.11"
-include = ["mcp_toolkit"]
+include = ["mcp_toolkit", "examples/servers"]
 
 [tool.coverage.run]
 source = ["mcp_toolkit"]

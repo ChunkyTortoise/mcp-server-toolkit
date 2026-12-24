@@ -6,17 +6,17 @@ import importlib
 
 import pytest
 
-from mcp_toolkit.framework.demo_mode import (
+from examples.servers.demo_mode import (
     DEMO_ENV,
     demo_enabled,
     require_real_client_or_demo,
 )
 
 SERVERS = [
-    ("mcp_toolkit.servers.email.server", "mcp-toolkit-email"),
-    ("mcp_toolkit.servers.calendar.server", "mcp-toolkit-calendar"),
-    ("mcp_toolkit.servers.crm_ghl.server", "mcp-toolkit-crm-ghl"),
-    ("mcp_toolkit.servers.gemini_embedding.server", "mcp-toolkit-embedding"),
+    ("examples.servers.email.server", "examples.servers.email.server"),
+    ("examples.servers.calendar.server", "examples.servers.calendar.server"),
+    ("examples.servers.crm_ghl.server", "examples.servers.crm_ghl.server"),
+    ("examples.servers.gemini_embedding.server", "examples.servers.gemini_embedding.server"),
 ]
 
 
@@ -75,7 +75,7 @@ def test_console_script_starts_with_the_demo_flag(module, script, monkeypatch, c
 
 
 def test_embedding_with_an_api_key_uses_the_real_client_without_the_flag(monkeypatch):
-    server = importlib.import_module("mcp_toolkit.servers.gemini_embedding.server")
+    server = importlib.import_module("examples.servers.gemini_embedding.server")
     monkeypatch.delenv(DEMO_ENV, raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used-no-call-is-made")
     original = server._client

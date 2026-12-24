@@ -6,6 +6,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Breaking Changes
 
+- The `email`, `calendar`, `crm_ghl` and `gemini_embedding` servers moved out of the package to `examples/servers/`. Import them as `examples.servers.<name>` from a checkout. Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`), the `gmail` and `gcal` extras and `mcp_toolkit.framework.demo_mode` are gone. They start on mock data, so they are examples, not part of the library. Run from a checkout, they exit with an error when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set.
 - Python 3.11.5 is now the minimum. The `soupsieve` releases that fix the CSS selector denial-of-service advisories do not support older versions, and the web scraping server passes a caller's selector to that library.
 - `database_query`: the module-level `mcp` server and `configure()` are gone. Build a server with `create_server(DatabaseServerSettings(...), db_client, llm=None)`. `DefaultLLMProvider` is removed and `SQLGenerator(llm=...)` requires a provider: `query_database` and `explain_query` are registered only when an explicit `llm` is passed.
 - `database_query`: the server always validates as Postgres (the client it ships with); there is no `dialect` setting. Schema inspection reads columns with one fixed query and needs `table_schema` and `table_name` in each `information_schema.columns` row.
@@ -13,7 +14,6 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `JWTAuth`, `JWTTokenVerifier` and the gateway refuse an HS256 secret shorter than 32 bytes with `ValueError` (RFC 7518 section 3.2); the gateway CLI exits 2 on a short `MCP_JWT_SECRET`. Use `python -c 'import secrets; print(secrets.token_hex(32))'`.
 - `OAuthAuth` is no longer exported from `mcp_toolkit` or `mcp_toolkit.framework`; import it from `mcp_toolkit.framework.auth` if a test still needs the stub.
-- The `mcp-toolkit-email`, `-calendar`, `-crm-ghl` and `-embedding` console scripts exit with status 2 when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set (`-embedding` runs on the real client when `GEMINI_API_KEY` is set). Importing the server modules and calling their tools still uses the mock.
 
 - `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
 - `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
@@ -52,6 +52,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `query_database` and `explain_query`, which call a model, now have the same per-caller limit over HTTP as `run_sql`. Only servers built with an `llm` have these tools.
 - `traced_tool`, `cached_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name. `requires_scope(auth, scope, tool_name=...)` sets the name for its audit lines when the tool is registered under another name than its function.
+- Messages about a missing package now say how to install it from a checkout. They used to name `pip install mcp-server-toolkit[...]`, which installs the old 0.1.0 preview from PyPI.
 - A tool that returns text starting with `Error` is now recorded as a failed call (`tool.outcome=error`, `tool.success=false`). Before, the span said `ok`, while `cached_tool` already treated the same text as a failure.
 - Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited. The threads are the ones the SDK uses for plain tools, not asyncio's default pool, so slow tools do not delay the signing-key lookup of another caller's sign-in.
 - A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. The same rule covers a function registered with the SDK's own `@mcp.tool()`. Register each function through one decorator.

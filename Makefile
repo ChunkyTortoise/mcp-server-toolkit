@@ -11,13 +11,13 @@ test:
 	python -m pytest tests/ -v --tb=short --cov=mcp_toolkit --cov-report=term-missing --cov-fail-under=80
 
 lint:
-	ruff check mcp_toolkit tests
+	ruff check mcp_toolkit tests examples/servers
 
 fmt:
 	ruff format .
 
 type-check:
-	pyright mcp_toolkit
+	pyright mcp_toolkit examples/servers
 
 benchmark:
 	python benchmarks/bench_cache.py

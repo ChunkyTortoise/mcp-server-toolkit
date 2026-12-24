@@ -46,7 +46,7 @@ workflow has already passed. Pick one before publishing:
 - [ ] `origin/main` contains the full `0.4.0` line (mcp 2.x migration: PRs #73, #74, #75; docs
       release line: #76).
 - [ ] Gates green on the release commit: `pytest tests/` with the coverage floor,
-      `ruff check mcp_toolkit tests`, `pyright mcp_toolkit`, `python evals/run_evals.py`.
+      `ruff check mcp_toolkit tests examples/servers`, `pyright mcp_toolkit examples/servers`, `python evals/run_evals.py`.
 - [ ] `python scripts/check_claims.py --check` passes, and every claim that changes at publish
       time is ready to refresh.
 - [ ] `CHANGELOG.md` describes what actually ships in this version.
@@ -69,7 +69,8 @@ change together:
 - [ ] `docs/claims.yaml`: refresh `pypi-version` to `0.4.0` with its verification command and
       today's date.
 - [ ] `README.md`: replace the "PyPI package is an older 0.1.0 preview" notes (README Try it and
-      docs/LIMITS.md) with the plain `pip install mcp-server-toolkit` path.
+      docs/LIMITS.md, and the one message in `missing_extra()` in
+      `mcp_toolkit/framework/errors.py`) with the plain `pip install mcp-server-toolkit` path.
 - [ ] `.claude/CLAUDE.md` Deploy section.
 - [ ] `python scripts/check_claims.py --check` again.
 - [ ] Create the GitHub release object for `v0.4.0`.
