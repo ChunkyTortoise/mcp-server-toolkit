@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import logging
 import time
 import uuid
@@ -28,6 +29,11 @@ class _BucketEntry:
 
     timestamps: list[float] = field(default_factory=list)
     window_seconds: int = 0
+
+    @property
+    def expires_at(self) -> float:
+        """When the window of the latest recorded call has fully passed."""
+        return self.timestamps[-1] + self.window_seconds if self.timestamps else float("-inf")
 
 
 #: Default bound on distinct keys (callers) held by :class:`InMemorySlidingWindow`.
@@ -56,6 +62,9 @@ class InMemorySlidingWindow:
         self._max_keys = max_keys
         # Ordered by last use, oldest first, so eviction is O(1).
         self._buckets: OrderedDict[str, _BucketEntry] = OrderedDict()
+        # Min-heap of (expires_at, key), pushed when a bucket is created and corrected
+        # when popped, so finding expired buckets does not scan the whole table.
+        self._expiry: list[tuple[float, str]] = []
         self._evictions = 0
 
     def record(self, key: str, limit: int, window_seconds: int) -> bool:
@@ -67,6 +76,7 @@ class InMemorySlidingWindow:
         if bucket is None:
             self._make_room(now)
             bucket = self._buckets[key] = _BucketEntry()
+            heapq.heappush(self._expiry, (now + window_seconds, key))
         self._buckets.move_to_end(key)
         bucket.window_seconds = window_seconds
         bucket.timestamps = [ts for ts in bucket.timestamps if ts > cutoff]
@@ -78,17 +88,13 @@ class InMemorySlidingWindow:
         return True
 
     def _make_room(self, now: float) -> None:
-        """Keep the table below ``max_keys`` before a new bucket is added."""
+        """Keep the table below ``max_keys``, and its expiry index bounded, before a new bucket."""
+        if len(self._expiry) > 2 * self._max_keys + 16:  # shed evicted and reset keys
+            self._expiry = [(b.expires_at, key) for key, b in self._buckets.items()]
+            heapq.heapify(self._expiry)
         if len(self._buckets) < self._max_keys:
             return
-        # Oldest-used first: drop buckets whose window has fully passed, and stop at the
-        # first one that is still inside its window.
-        while self._buckets:
-            key, bucket = next(iter(self._buckets.items()))
-            last = bucket.timestamps[-1] if bucket.timestamps else float("-inf")
-            if last > now - bucket.window_seconds:
-                break
-            del self._buckets[key]
+        self._purge_expired(now)
         while len(self._buckets) >= self._max_keys:
             self._buckets.popitem(last=False)
             self._evictions += 1
@@ -99,6 +105,18 @@ class InMemorySlidingWindow:
                     self._max_keys,
                     self._evictions,
                 )
+
+    def _purge_expired(self, now: float) -> None:
+        """Drop every bucket whose window has passed, whatever its last use."""
+        while self._expiry and self._expiry[0][0] <= now:
+            _, key = heapq.heappop(self._expiry)
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                continue
+            if bucket.expires_at <= now:
+                del self._buckets[key]
+            else:  # called again since the entry was pushed
+                heapq.heappush(self._expiry, (bucket.expires_at, key))
 
     @property
     def size(self) -> int:
@@ -120,6 +138,7 @@ class InMemorySlidingWindow:
 
     def reset_all(self) -> None:
         self._buckets.clear()
+        self._expiry.clear()
 
 
 class RedisSlidingWindow:

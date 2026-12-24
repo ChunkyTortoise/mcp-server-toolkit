@@ -50,6 +50,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- `InMemorySlidingWindow`: when the table is full, every expired bucket is dropped before a live one is evicted. Before, the search stopped at the least recently used live bucket, so with mixed window lengths a caller still over its limit could be forgotten and allowed again.
 - `query_database` and `explain_query`, which call a model, now have the same per-caller limit over HTTP as `run_sql`. Only servers built with an `llm` have these tools.
 - `run_sql` shows `path` and `polygon` values as Postgres writes them, such as `((0,0),(1,1))`, also inside arrays and rows. They used to appear as `<asyncpg.pgproto.types.Polygon object at 0x...>`. A composite value is now shown as a dict of its fields.
 - `MCP_DB_MAX_RESULT_BYTES` counts UTF-8 bytes, also for text inside arrays. It used to count characters, so text outside ASCII could pass it by up to four times.
