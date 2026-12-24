@@ -8,6 +8,7 @@ import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Callable
+from urllib.parse import quote
 
 from mcp.server.mcpserver import Context, MCPServer
 
@@ -294,8 +295,8 @@ class EnhancedMCP(MCPServer):
         self, tool_name: str, caller: _Caller, max_calls: int, window_seconds: int
     ) -> None:
         """Count one call against ``caller``, or raise ``RateLimited``."""
-        # rate_limited_tool keys start with a function name and can end in text the caller
-        # picks. No function name contains "/", so those keys never reach this bucket.
+        # rate_limited_tool keys start with an encoded tool name and can end in text the
+        # caller picks. The encoded name has no "/", so those keys never reach this bucket.
         allowed = await self._rate_limiter.check(
             key=f"guarded/{self.name}:{tool_name}:{caller.rate_key}",
             max_calls=max_calls,
@@ -415,6 +416,8 @@ class EnhancedMCP(MCPServer):
 
         def decorator(func: Callable) -> Callable:
             tool_name = _tool_name(func, tool_kwargs)
+            # Encoded, so that a name with "/" or ":" cannot spell another tool's key.
+            bucket = quote(tool_name, safe="")
 
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -437,9 +440,9 @@ class EnhancedMCP(MCPServer):
                             "Pass one of those kwargs to get per-caller limiting.",
                             tool_name,
                         )
-                    rate_key = f"{tool_name}:{caller_id}"
+                    rate_key = f"{bucket}:{caller_id}"
                     if verified is not None:
-                        rate_key = f"{tool_name}:{verified.rate_key}"
+                        rate_key = f"{bucket}:{verified.rate_key}"
                     allowed = await self._rate_limiter.check(
                         key=rate_key,
                         max_calls=max_calls,
