@@ -4,10 +4,10 @@ from datetime import datetime
 
 import pytest
 
+from examples.servers.calendar.availability import AvailabilityFinder, TimeSlot
+from examples.servers.calendar.server import MockCalendarProvider, configure
+from examples.servers.calendar.server import mcp as cal_mcp
 from mcp_toolkit.framework.testing import MCPTestClient
-from mcp_toolkit.servers.calendar.availability import AvailabilityFinder, TimeSlot
-from mcp_toolkit.servers.calendar.server import MockCalendarProvider, configure
-from mcp_toolkit.servers.calendar.server import mcp as cal_mcp
 
 
 @pytest.fixture

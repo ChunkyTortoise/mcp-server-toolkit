@@ -6,9 +6,10 @@ cosine similarity using the MockEmbeddingClient (no API key needed).
 
 import asyncio
 
+from servers.gemini_embedding.server import MockEmbeddingClient, configure, mcp
+from servers.gemini_embedding.vector_store import InMemoryVectorStore
+
 from mcp_toolkit.framework.testing import MCPTestClient
-from mcp_toolkit.servers.gemini_embedding.server import MockEmbeddingClient, configure, mcp
-from mcp_toolkit.servers.gemini_embedding.vector_store import InMemoryVectorStore
 
 
 async def main() -> None:

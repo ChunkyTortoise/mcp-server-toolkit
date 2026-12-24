@@ -1,6 +1,6 @@
 version: 1
-updated: "2026-12-03"
-baseline: "origin/main @ ac60cdc (PR #104 merged)"
+updated: "2026-12-23"
+baseline: "origin/main @ afe1f3f (PR #116 merged)"
 # Claims ledger: the single source of truth for every public number.
 #
 # Rule: a number may appear in a public document only if it has an entry here
@@ -32,6 +32,9 @@ baseline: "origin/main @ ac60cdc (PR #104 merged)"
 # bare checkout.
 docs_scanned:
   - README.md
+  - docs/EVIDENCE.md
+  - docs/LIMITS.md
+  - docs/DEPLOYMENT.md
   - docs/CASE_STUDY.md
   - docs/VERIFIED_DEMO.md
   - examples/README.md
@@ -44,6 +47,10 @@ allow:
     where: "evals/RESULTS.md"
     reason: >-
       Per-category case counts in the eval coverage table. The suite total is registered by `recovery-quality-evals` and re-derived by its command.
+  - token: "^(60|100|5000|20000|1000000)$"
+    where: "docs/DEPLOYMENT.md"
+    reason: >-
+      Default settings of the database server, not measurements. test_deployment_table_matches_the_defaults compares the table with the code.
 sums:
   # Parts must add up to the total, so the three outcome counts and the collected
   # count cannot drift apart again (the README once printed 1185 for a 1191 total).
@@ -54,26 +61,26 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1240 passed"
-    match: ["1240 passed"]
+    value: "1714 passed"
+    match: ["1714 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1240 passed"
-    date: "2026-12-22"
+    expect: "1714 passed"
+    date: "2026-12-24"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-22 at origin/main 8c2a040 plus the rate-limiter expiry fix (6 xfailed, 1280 collected). The 34 skipped tests are integration cases: 30 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 17 client tests plus 13 database_query HTTP tests) and four Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-24 on the commit that holds this entry (6 xfailed, 1763 collected). The 43 skipped tests are integration cases: 38 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 22 client tests plus 16 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
-    value: "34 skipped"
-    match: ["34 skipped"]
+    value: "43 skipped"
+    match: ["43 skipped"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "34 skipped"
-    date: "2026-12-04"
+    expect: "43 skipped"
+    date: "2026-12-24"
     status: verified
-    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (17 client tests plus 13 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
+    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (22 client tests plus 16 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-suite-xfailed
     headline: true
     statement: Tests that fail as expected (strict xfail) in the same run.
@@ -82,33 +89,33 @@ claims:
     artifact: tests/
     command: "python -m pytest tests/ -q"
     expect: "6 xfailed"
-    date: "2026-12-04"
+    date: "2026-12-24"
     status: verified
     scope: The 5 corpus known gaps (strict xfail through KNOWN_GAPS in tests/gates/test_gate_safety.py) plus the subjectless-JWT case in tests/test_framework/test_auth_gate_edges.py.
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1280"
-    match: ["1280"]
-    artifact: README.md
+    value: "1763"
+    match: ["1763"]
+    artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1280 tests collected"
-    date: "2026-12-22"
+    expect: "1763 tests collected"
+    date: "2026-12-24"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-22. Includes the 32 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-24. Includes the 43 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
-    value: "89%"
-    match: ["89%"]
+    value: "92%"
+    match: ["92%"]
     artifact: .github/workflows/ci.yml
     command: "python -m pytest tests/ -q --cov=mcp_toolkit --cov-fail-under=80"
-    expect: "Total coverage: 89."
-    date: "2026-12-04"
+    expect: "Total coverage: 92."
+    date: "2026-12-23"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-05 printed a total in the 89.x band. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 89.x band, not the decimals. The floor is separate.
+      Local run on Python 3.13 on 2026-12-23 printed 92.19%. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 92.x band, not the decimals. The four example servers are outside mcp_toolkit and are not measured (ADR-0010). The floor is separate.
   - id: coverage-ci-floor
     statement: Coverage floor that fails the CI test step.
     value: "80%"
@@ -123,7 +130,7 @@ claims:
     statement: External OTLP export verified against a hosted backend.
     value: "not been verified against a hosted backend"
     match: ["not been verified against a hosted backend"]
-    artifact: README.md
+    artifact: docs/LIMITS.md
     artifact_check: contains
     command: "python examples/observability/verify_otlp.py --check --query-url <deployed-jaeger-url>"
     executes: false
@@ -279,7 +286,7 @@ claims:
     artifact_check: contains
     executes: true
     command: "python evals/quality/runner.py"
-    date: "2026-12-04"
+    date: "2026-12-06"
     status: verified
     scope: >-
       Deterministic mode only; the LLM-as-judge path needs ANTHROPIC_API_KEY and mocks the judge without it. The runner prints to stdout and writes evals/RESULTS.md only with --write-results (W5.5), so the ledger executes it.
@@ -291,7 +298,7 @@ claims:
     artifact: evals/golden_set.jsonl
     command: "python evals/run_evals.py"
     expect: "29/29"
-    date: "2026-12-04"
+    date: "2026-12-23"
     status: verified
     scope: >-
       Deterministic, no API key. Routing cases call the production query_cheap and query_best tools through MCPTestClient with stub providers. The 10-case quality suite is separate (nightly).
@@ -327,6 +334,37 @@ claims:
     status: verified
     scope: >-
       test_corpus.py checks structure; tests/gates/test_gate_safety.py dispatches every case through the real gate. Not every case is blocked at the toolkit layer.
+  - id: sql-corpus-cases
+    statement: Size of the written SQL corpus, refused and allowed cases together.
+    value: "137"
+    match: ["137"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "grep -c . tests/adversarial/sql_corpus.jsonl"
+    expect: "137"
+    date: "2026-12-23"
+    status: verified
+    scope: Statements written by hand, one line each. It is not a sample of real traffic.
+  - id: sql-corpus-refused
+    statement: SQL statements in the written corpus that the read-only check refuses.
+    value: "118 of 118 refused"
+    match: ["118 of 118 refused"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_refused"
+    expect: "118 passed"
+    date: "2026-12-23"
+    status: verified
+    scope: >-
+      The validator alone, no database. Every refused case is refused; there are no expected failures. It covers the techniques listed in the file, not every possible statement, so the read-only role is still required.
+  - id: sql-corpus-allowed
+    statement: Look-alike reads in the same corpus that the check allows.
+    value: "19 of 19 allowed"
+    match: ["19 of 19 allowed"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_allowed"
+    expect: "19 passed"
+    date: "2026-12-23"
+    status: verified
+    scope: Shows the check does not refuse everything.
   - id: corpus-gate-outcomes
     headline: true
     statement: Corpus cases whose outcome through the real gate matches expected_blocked, and known gaps.
@@ -336,30 +374,43 @@ claims:
     artifact_check: contains
     command: "python -m pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q | tail -1"
     expect: "40 passed"
-    date: "2026-11-20"
+    date: "2026-12-23"
     status: verified
     scope: >-
-      Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient). The 5 known gaps are strict xfails: inj-01, inj-02, inj-03, inj-05 (no content filter) and inj-26 (corpus expects a future-iat token to pass; PyJWT rejects it). inj-41 and inj-43 match since the 2026-11-20 scope-parsing fixes; inj-13 was relabelled blocked by the same fix. Placeholder token names (inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test. Cases marked not blocked only show the gate does not block them.
+      Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient). A second test sends every case through guarded_tool and requires the same answer. The 5 known gaps are strict xfails: inj-01, inj-02, inj-03, inj-05 (no content filter) and inj-26 (corpus expects a future-iat token to pass; PyJWT rejects it). inj-41 and inj-43 match since the 2026-11-20 scope-parsing fixes; inj-13 was relabelled blocked by the same fix. Placeholder token names (inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test. Cases marked not blocked only show the gate does not block them.
+  - id: cold-run
+    headline: true
+    statement: Time from an empty folder and an empty uv cache to the refused DELETE.
+    value: "33.0 seconds"
+    match: ["33.0 seconds", "68.6 seconds"]
+    artifact: README.md
+    artifact_check: contains
+    command: "grep 'to the refused DELETE' docs/assets/cold-run-2026-12-23.txt"
+    expect: "33.0 s"
+    date: "2026-12-23"
+    status: verified
+    scope: >-
+      One run of scripts/cold_run.py --branch fix/second-review on an Apple M4 at commit 920ef78, cloned from GitHub. The command reads the committed output; it does not repeat the run. Repeat it without --branch once the branch is on main.
   - id: server-count
     statement: Pre-built MCP servers shipped in the package.
-    value: "9"
-    match: ["9", "9 servers"]
+    value: "5"
+    match: ["5 servers"]
     artifact: mcp_toolkit/servers/
     command: "find mcp_toolkit/servers -mindepth 1 -maxdepth 1 -type d ! -name __pycache__ | wc -l"
-    expect: "9"
-    date: "2026-10-24"
+    expect: "5"
+    date: "2026-12-23"
     status: verified
-    scope: Directory count; each server also has a console script in pyproject.toml.
+    scope: Directory count; each server also has a console script in pyproject.toml. Four more run from examples/servers and are not in the package.
   - id: adr-count
     statement: Architecture decision records in the repository.
-    value: "8"
-    match: ["8"]
+    value: "10"
+    match: ["10"]
     artifact: docs/adr/
     command: "ls docs/adr/ADR-*.md | wc -l"
-    expect: "8"
-    date: "2026-10-24"
+    expect: "10"
+    date: "2026-12-23"
     status: verified
-    scope: ADR-0008 (transport auth) is the newest.
+    scope: ADR-0010 (core and examples, proposed) is the newest.
   - id: five-gates
     statement: Gate test suites.
     value: "5"
@@ -380,46 +431,6 @@ claims:
     date: "2026-10-24"
     status: verified
     scope: An upper bound for the child process handshake, not a measured latency.
-  - id: package-loc
-    statement: Lines of Python in the package.
-    value: "6994"
-    match: ["6994"]
-    artifact: mcp_toolkit/
-    command: "find mcp_toolkit -name '*.py' -not -path '*__pycache__*' | xargs cat | wc -l"
-    expect: "6994"
-    date: "2026-11-17"
-    status: inventory
-    scope: Includes blank lines and docstrings; not a complexity measure.
-  - id: package-files
-    statement: Python files in the package.
-    value: "57"
-    match: ["57"]
-    artifact: mcp_toolkit/
-    command: "find mcp_toolkit -name '*.py' -not -path '*__pycache__*' | wc -l"
-    expect: "57"
-    date: "2026-11-17"
-    status: inventory
-    scope: Includes package __init__.py files.
-  - id: test-loc
-    statement: Lines of Python under tests/.
-    value: "9194"
-    match: ["9194"]
-    artifact: tests/
-    command: "find tests -name '*.py' | xargs cat | wc -l"
-    expect: "9194"
-    date: "2026-11-17"
-    status: inventory
-    scope: Includes helpers, not only test_*.py files.
-  - id: test-files
-    statement: test_*.py files under tests/.
-    value: "58"
-    match: ["58"]
-    artifact: tests/
-    command: "find tests -name 'test_*.py' | wc -l"
-    expect: "58"
-    date: "2026-10-26"
-    status: inventory
-    scope: Excludes conftest.py and fixture helpers.
   - id: project-version
     statement: Version declared in the repository.
     value: "0.4.0"

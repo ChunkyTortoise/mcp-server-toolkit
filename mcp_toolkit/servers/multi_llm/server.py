@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.servers.multi_llm.models import LLMResponse, ProviderName
 from mcp_toolkit.servers.multi_llm.providers import (
@@ -175,7 +177,7 @@ async def query_cheap(prompt: str) -> str:
                 return _format_response(resp)
             except Exception:
                 continue
-    return "Error: No cheap providers available."
+    raise ToolError("No cheap providers available.")
 
 
 @mcp.rate_limited_tool(max_calls=15, window_seconds=60)
@@ -203,7 +205,7 @@ async def query_best(prompt: str) -> str:
                 return _format_response(resp)
             except Exception:
                 continue
-    return "Error: No premium providers available."
+    raise ToolError("No premium providers available.")
 
 
 @mcp.tool()

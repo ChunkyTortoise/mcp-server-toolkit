@@ -20,6 +20,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -39,7 +40,10 @@ from mcp_toolkit.servers.database_query.schema_inspector import (
     SchemaInspector,
 )
 from mcp_toolkit.servers.database_query.sql_generator import LLMProvider, SQLGenerator
-from mcp_toolkit.servers.database_query.sql_safety import validate_single_read
+from mcp_toolkit.servers.database_query.sql_safety import (
+    SQLCheckUnavailable,
+    validate_single_read,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,11 @@ _DB_ERROR_MESSAGES = {
     "InsufficientPrivilegeError": "Query refused: permission denied",
     "ReadOnlySQLTransactionError": "Query refused: read-only transaction",
 }
+
+_CHECK_UNAVAILABLE = "SQL checking is unavailable, so no query was run"
+
+# Room kept after generated SQL, so that a notice about cut or missing results always fits.
+_NOTICE_CHARS = 100
 
 
 class DatabaseClient(Protocol):
@@ -70,7 +79,9 @@ class DatabaseServerSettings:
     """Limits and transport for one database_query server.
 
     ``http`` None means local (stdio or in-process) with no auth. With ``http`` set,
-    exactly one of ``jwks_uri`` and ``jwt_secret`` is required.
+    exactly one of ``jwks_uri`` and ``jwt_secret`` is required, and each verified caller
+    may call ``run_sql`` ``max_calls_per_minute`` times a minute in this process. The two
+    tools that call an ``llm`` have the same limit, each counted on its own.
     """
 
     max_rows: int = 100
@@ -79,9 +90,10 @@ class DatabaseServerSettings:
     http: HttpServerSettings | None = None
     jwks_uri: str | None = None
     jwt_secret: str | None = None
+    max_calls_per_minute: int = 60
 
     def __post_init__(self) -> None:
-        for name in ("max_rows", "max_output_chars", "max_cell_chars"):
+        for name in ("max_rows", "max_output_chars", "max_cell_chars", "max_calls_per_minute"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -100,40 +112,55 @@ def _cell(value: Any, limit: int) -> str:
 
 
 def _format_rows(
-    rows: list[dict[str, Any]], truncated: bool, settings: DatabaseServerSettings
+    rows: list[dict[str, Any]], truncated: bool, settings: DatabaseServerSettings, limit: int
 ) -> str:
-    """Markdown table of rows, capped at max_output_chars header included.
+    """Markdown table of rows, at most ``limit`` characters with its header and notice.
 
     Cells are escaped so they stay inside their column; the text is not filtered.
     """
     if not rows:
-        return "No results found."
+        return "No results found."[:limit]
+
+    def notice(shown: int) -> str:
+        return (
+            f"\n*Truncated: showing {shown} rows (limits: {settings.max_rows} rows, "
+            f"{settings.max_output_chars} characters).*"
+        )
+
     headers = list(rows[0].keys())
     lines = [
         "| " + " | ".join(_cell(h, settings.max_cell_chars) for h in headers) + " |",
         "| " + " | ".join(["---"] * len(headers)) + " |",
     ]
     size = sum(len(line) + 1 for line in lines)
-    if size > settings.max_output_chars:
+    body: list[str] = []
+    for row in rows:
+        line = "| " + " | ".join(_cell(row.get(h), settings.max_cell_chars) for h in headers) + " |"
+        if size + len(line) + 1 > limit:
+            truncated = True
+            break
+        body.append(line)
+        size += len(line) + 1
+    if not truncated:
+        return "\n".join(lines + body)
+    while body and size + len(notice(len(body))) > limit:
+        size -= len(body.pop()) + 1
+    if size + len(notice(len(body))) > limit:
         return (
             f"*Result too wide: {len(headers)} columns do not fit in "
             f"{settings.max_output_chars} characters. Select fewer columns.*"
-        )
-    shown = 0
-    for row in rows:
-        line = "| " + " | ".join(_cell(row.get(h), settings.max_cell_chars) for h in headers) + " |"
-        if size + len(line) + 1 > settings.max_output_chars:
-            truncated = True
-            break
-        lines.append(line)
-        size += len(line) + 1
-        shown += 1
-    if truncated:
-        lines.append(
-            f"\n*Truncated: showing {shown} rows (limits: {settings.max_rows} rows, "
-            f"{settings.max_output_chars} characters).*"
-        )
-    return "\n".join(lines)
+        )[:limit]
+    return "\n".join([*lines, *body, notice(len(body))])
+
+
+def _format_schema(schema: DatabaseSchema, settings: DatabaseServerSettings, limit: int) -> str:
+    """The schema listing, cut at a line end to at most ``limit`` characters."""
+    text = schema.to_context()
+    if len(text) <= limit:
+        return text
+    notice = f"\n\n*Truncated: schema listing cut at {settings.max_output_chars} characters.*"
+    cut = text.rfind("\n", 0, max(limit - len(notice), 0))
+    return (text[: max(cut, 0)] + notice).strip()[:limit]
 
 
 def _auth_kwargs(settings: DatabaseServerSettings) -> dict[str, Any]:
@@ -197,11 +224,14 @@ def create_server(
         schema_cache.append(schema)
         return schema
 
-    async def run_validated(sql: str) -> str:
+    async def run_validated(sql: str, heading: str = "") -> str:
         if db_client is None:
             raise ToolError("No database configured")
         try:
             validate_single_read(sql)
+        except SQLCheckUnavailable:
+            logger.error("database_query cannot check SQL: sqlglot is not installed")
+            raise ToolError(_CHECK_UNAVAILABLE) from None
         except Exception:
             raise ToolError("Query refused: only one read-only statement is allowed") from None
         try:
@@ -210,9 +240,17 @@ def create_server(
             name = type(exc).__name__
             logger.warning("database_query query failed: %s", name)
             raise ToolError(_DB_ERROR_MESSAGES.get(name, "Query failed")) from None
-        return _format_rows(rows, truncated, settings)
+        room = settings.max_output_chars - len(heading)
+        return heading + _format_rows(rows, truncated, settings, room)
 
-    @server.traced_tool(title="Run read-only SQL", annotations=READ_ONLY)
+    # Over HTTP, every tool that runs caller SQL or calls the model has its own allowance.
+    limited_tool = (
+        server.traced_tool
+        if settings.http is None
+        else partial(server.guarded_tool, scope=READ_SCOPE, max_calls=settings.max_calls_per_minute)
+    )
+
+    @limited_tool(title="Run read-only SQL", annotations=READ_ONLY)
     async def run_sql(sql: str) -> str:
         """Run one read-only SQL statement and return the rows as a markdown table.
 
@@ -230,15 +268,8 @@ def create_server(
         """List the tables this connection can see, with their columns."""
         schema = await get_schema()
         if not schema.tables:
-            return "No tables found. Is the database connected?"
-        text = schema.to_context()
-        if len(text) <= settings.max_output_chars:
-            return text
-        cut = text.rfind("\n", 0, settings.max_output_chars)
-        return (
-            text[: max(cut, 0)]
-            + f"\n\n*Truncated: schema listing cut at {settings.max_output_chars} characters.*"
-        )
+            return "No tables found. Is the database connected?"[: settings.max_output_chars]
+        return _format_schema(schema, settings, settings.max_output_chars)
 
     if llm is None:
         return server
@@ -249,6 +280,9 @@ def create_server(
         schema = await get_schema()
         try:
             _, is_valid, validated = await generator.generate_and_validate(question, schema)
+        except SQLCheckUnavailable:
+            logger.error("database_query cannot check SQL: sqlglot is not installed")
+            raise ToolError(_CHECK_UNAVAILABLE) from None
         except Exception as exc:
             logger.warning("database_query SQL generation failed: %s", type(exc).__name__)
             raise ToolError("SQL generation failed") from None
@@ -256,7 +290,17 @@ def create_server(
             raise ToolError("Generated SQL was refused by the read-only policy")
         return validated, schema
 
-    @server.traced_tool(title="Answer a question with SQL", annotations=READ_ONLY)
+    def sql_heading(title: str, sql: str, next_title: str) -> str:
+        """The generated SQL in full, or ``ToolError``: cut SQL can lose a condition."""
+        heading = f"**{title}:**\n```sql\n{sql}\n```\n\n**{next_title}:**\n"
+        if len(heading) + _NOTICE_CHARS > settings.max_output_chars:
+            raise ToolError(
+                "The generated SQL is too long to show in full within "
+                f"{settings.max_output_chars} characters. Ask a narrower question."
+            )
+        return heading
+
+    @limited_tool(title="Answer a question with SQL", annotations=READ_ONLY)
     async def query_database(question: str) -> str:
         """Convert a natural language question to read-only SQL and run it.
 
@@ -266,10 +310,9 @@ def create_server(
             question: Natural language question (e.g., "How many users signed up last week?")
         """
         sql, _ = await generate(question)
-        table = await run_validated(sql)
-        return f"**Query:**\n```sql\n{sql}\n```\n\n**Results:**\n{table}"
+        return await run_validated(sql, sql_heading("Query", sql, "Results"))
 
-    @server.traced_tool(title="Show SQL for a question", annotations=READ_ONLY)
+    @limited_tool(title="Show SQL for a question", annotations=READ_ONLY)
     async def explain_query(question: str) -> str:
         """Generate read-only SQL for a question and show it without running it.
 
@@ -279,9 +322,9 @@ def create_server(
             question: Natural language question to convert to SQL.
         """
         sql, schema = await generate(question)
-        return (
-            f"**Generated SQL:**\n```sql\n{sql}\n```\n\n**Schema context:**\n{schema.to_context()}"
-        )
+        heading = sql_heading("Generated SQL", sql, "Schema context")
+        room = settings.max_output_chars - len(heading)
+        return heading + _format_schema(schema, settings, room)
 
     return server
 
@@ -309,6 +352,7 @@ def main() -> None:
     try:
         max_rows = _positive_env("MCP_DB_MAX_ROWS", 100)
         max_output_chars = _positive_env("MCP_DB_MAX_OUTPUT_CHARS", 20_000)
+        max_calls_per_minute = _positive_env("MCP_DB_MAX_CALLS_PER_MINUTE", 60)
         client_limits = {
             "statement_timeout_ms": _positive_env("MCP_DB_STATEMENT_TIMEOUT_MS", 5_000),
             "max_result_bytes": _positive_env("MCP_DB_MAX_RESULT_BYTES", 1_000_000),
@@ -339,6 +383,7 @@ def main() -> None:
     settings = DatabaseServerSettings(
         max_rows=max_rows,
         max_output_chars=max_output_chars,
+        max_calls_per_minute=max_calls_per_minute,
         http=http,
         jwks_uri=jwks_uri,
         jwt_secret=secret,

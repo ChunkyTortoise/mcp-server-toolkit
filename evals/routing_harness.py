@@ -78,7 +78,9 @@ def trip(provider: StubProvider) -> None:
         provider.circuit_breaker.record_failure()
 
 
-async def call_route(tool: str, providers: dict[ProviderName, StubProvider], prompt: str = "hi") -> str:
+async def call_route(
+    tool: str, providers: dict[ProviderName, StubProvider], prompt: str = "hi"
+) -> str:
     """Call ``tool`` ("query_cheap" or "query_best") on the real server; return its text."""
     previous = multi_llm._providers  # restored below so the harness never wipes real config
     multi_llm.configure(providers=dict(providers))  # type: ignore[arg-type]

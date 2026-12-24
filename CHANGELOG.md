@@ -6,6 +6,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Breaking Changes
 
+- The `email`, `calendar`, `crm_ghl` and `gemini_embedding` servers moved out of the package to `examples/servers/`. Import them as `examples.servers.<name>` from a checkout. Their console scripts (`mcp-toolkit-email`, `-calendar`, `-crm-ghl`, `-embedding`), the `gmail` and `gcal` extras and `mcp_toolkit.framework.demo_mode` are gone. They start on mock data, so they are examples, not part of the library. Run from a checkout, they exit with an error when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set.
 - Python 3.11.5 is now the minimum. The `soupsieve` releases that fix the CSS selector denial-of-service advisories do not support older versions, and the web scraping server passes a caller's selector to that library.
 - `database_query`: the module-level `mcp` server and `configure()` are gone. Build a server with `create_server(DatabaseServerSettings(...), db_client, llm=None)`. `DefaultLLMProvider` is removed and `SQLGenerator(llm=...)` requires a provider: `query_database` and `explain_query` are registered only when an explicit `llm` is passed.
 - `database_query`: the server always validates as Postgres (the client it ships with); there is no `dialect` setting. Schema inspection reads columns with one fixed query and needs `table_schema` and `table_name` in each `information_schema.columns` row.
@@ -13,14 +14,26 @@ All notable changes to mcp-server-toolkit are documented here.
 
 - `JWTAuth`, `JWTTokenVerifier` and the gateway refuse an HS256 secret shorter than 32 bytes with `ValueError` (RFC 7518 section 3.2); the gateway CLI exits 2 on a short `MCP_JWT_SECRET`. Use `python -c 'import secrets; print(secrets.token_hex(32))'`.
 - `OAuthAuth` is no longer exported from `mcp_toolkit` or `mcp_toolkit.framework`; import it from `mcp_toolkit.framework.auth` if a test still needs the stub.
-- The `mcp-toolkit-email`, `-calendar`, `-crm-ghl` and `-embedding` console scripts exit with status 2 when they would start on a mock client, unless `MCP_TOOLKIT_DEMO=1` is set (`-embedding` runs on the real client when `GEMINI_API_KEY` is set). Importing the server modules and calling their tools still uses the mock.
+
+- `query_cheap` and `query_best` raise `ToolError` when no provider answers, so the result has `isError` set and the span records a failure. Before, they returned `Error: No ... providers available.` as a successful result.
+- `RedisCache` stores entries under `mcp:cache:` instead of `mcp:`. Entries written by an older version are not read again and expire by their TTL; `clear()` no longer removes them.
+- `cached_tool` entries have a new key format, so `CacheLayer.make_key(...)` alone no longer names one and deleting by it does nothing. Use the new `EnhancedMCP.cache_key(tool_name, **arguments)` with `cache.delete()`. It converts arguments and fills in defaults as a call does, and raises `ValueError` for a tool or argument it does not know.
+- `auth_tool`, `guarded_tool` and `requires_scope` raise `ValueError` for a function with `Resolve(...)` parameters. The SDK fills those before it calls the tool, so before any check these decorators make. Load the value in the tool body instead.
+- `rate_limited_tool` counts under new keys: server name, tool name, whether the caller was verified or named by an argument, then the caller. Code that passes an old key to `rate_limiter.reset()` or `configure()` must change, and counts already in Redis start again.
+- `SQLGenerator.validate()` raises `SQLCheckUnavailable` (an `ImportError`) when sqlglot is not installed. Before, it returned `(False, "SQL parsing error: ...")`, which read as a verdict on the SQL.
 
 ### Added
 
 - `database_query.run_sql(sql)`: one read-only statement, validated by the shared AST validator, read one row at a time through a server-side cursor in a READ ONLY transaction, with a row cap (`MCP_DB_MAX_ROWS`, default 100), a byte budget on the rows read (`MCP_DB_MAX_RESULT_BYTES`, default 1000000), a server-side `statement_timeout` set on every transaction (`MCP_DB_STATEMENT_TIMEOUT_MS`, default 5000), an output size cap (`MCP_DB_MAX_OUTPUT_CHARS`, default 20000) and a truncation note. sqlglot log records are dropped while caller SQL is parsed, so statement text does not reach the logs, and `ts_stat` and `ts_rewrite` (which run SQL from a string) join the function denylist.
 - `mcp-toolkit-db` serves authenticated streamable HTTP with `MCP_TRANSPORT=streamable-http`: it requires `DATABASE_URL`, `MCP_ISSUER`, `MCP_RESOURCE_URL` and one of `MCP_JWKS_URI` or `MCP_JWT_SECRET`, applies the gateway bind/Host/Origin rules, and requires `db:read` on every call. The server lifespan opens and closes the asyncpg pool (`PostgresClient(dsn=...)`).
 - `DatabaseServerSettings.max_cell_chars` (default 1000): a longer cell is cut with a `... (+N chars)` marker, so one huge value cannot fill the output.
+- `EnhancedMCP.guarded_tool(scope=, auth=, max_calls=)`: identity, scope and a per-caller rate limit on one tool, in that fixed order (ADR-0009). An identity verified by the HTTP transport wins over a token argument. The scope of a token argument is decided by `auth.check_scope`, so an override is obeyed; an HTTP identity is judged by the scopes of its verified token. A call refused for identity or scope does not spend the caller's allowance.
+- `EnhancedMCP(cache=, rate_limiter=)` accept a Redis-backed cache or limiter. Before, the decorators had no public way to use a shared limiter.
+- `mcp-toolkit-db` over HTTP limits `run_sql` to 60 calls a minute per caller in each process (`MCP_DB_MAX_CALLS_PER_MINUTE`). Local stdio use stays unlimited.
 - `EnhancedMCP.traced_tool`: one span per call with the hashed HTTP subject, no caching or rate limiting.
+- README rewritten around a refused `DELETE`, and shortened. The decisions, failures and limits moved to `docs/LIMITS.md`, and the parts, tests and full results to `docs/EVIDENCE.md`. The claims check scans both.
+- `examples/database_query_usage.py --serve` runs the in-memory database server over stdio for any MCP client. `docs/EVIDENCE.md` shows it refusing a `DELETE` in MCP Inspector.
+- `scripts/cold_run.py` runs the README's own commands in an empty folder with an empty uv cache and times them.
 - CI `integration` job boots the database server on HTTP against the `mcp_reader` role with an in-process RSA JWKS (`tests/test_database_http.py`).
 - `examples/observability/verify_otlp.py`: end-to-end OTLP verification: a probe span through the real OTLP exporter plus a backend query check, writing a dated JSON artifact (header values never recorded). Hosted deploy-and-verify steps live in the observability README; the claims ledger registers `otlp-hosted-verification` as historical until a hosted run is captured.
 - `docs/RELEASING.md`: the release checklist: Trusted Publishing setup, pre-publish gates, the `v0.4.0` tag-timing caveat, and the documentation truth flip that must land the day a version publishes.
@@ -28,6 +41,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Changed
 
+- `cached_tool` accepts JSON values, tuples, pydantic models, enums, bytes, dates, datetimes, decimals and UUIDs as cacheable arguments. A call with any other type, such as `SecretStr`, a set or a dataclass, runs uncached and logs one warning per tool; `cache_key()` raises `ValueError` for it. Keys for plain JSON arguments are unchanged. For a model, `cache_key()` needs the same fields the call sent, because a field left out and a field sent with its default are different arguments.
 - `database_query` tools report failures as `ToolError` (`isError`) with fixed messages; SQL text, driver messages and credentials are not returned or logged (logs carry the exception class only). Every tool has a title and `readOnlyHint`.
 - Publishing moves to PyPI Trusted Publishing (OIDC) via `.github/workflows/publish.yml`: no API token, gated by the `release` environment, with a manual trigger because the `v0.4.0` tag predates the workflow.
 - `pyproject.toml` description now names the streamable-HTTP gateway command and calls the bundled servers "pre-built", matching what 0.4.0 ships.
@@ -37,10 +51,31 @@ All notable changes to mcp-server-toolkit are documented here.
 ### Fixed
 
 - `InMemorySlidingWindow`: when the table is full, every expired bucket is dropped before a live one is evicted. Before, the search stopped at the least recently used live bucket, so with mixed window lengths a caller still over its limit could be forgotten and allowed again.
+- `query_database` and `explain_query`, which call a model, now have the same per-caller limit over HTTP as `run_sql`. Only servers built with an `llm` have these tools.
+- `run_sql` shows `path` and `polygon` values as Postgres writes them, such as `((0,0),(1,1))`, also inside arrays and rows. They used to appear as `<asyncpg.pgproto.types.Polygon object at 0x...>`. A composite value is now shown as a dict of its fields.
+- `MCP_DB_MAX_RESULT_BYTES` counts UTF-8 bytes, also for text inside arrays. It used to count characters, so text outside ASCII could pass it by up to four times.
+- The database server's character limit now covers the whole reply. The notice about a cut result, the SQL shown by `query_database` and the schema shown by `explain_query` used to come on top of it. `query_database` and `explain_query` show the generated SQL in full or fail with `ToolError`; `query_database` then runs nothing.
+- `traced_tool`, `cached_tool`, `rate_limited_tool` and `auth_tool` now use a tool's registered name in spans, audit lines and rate-limit keys. Tools built by one factory function shared one allowance and one span name. The name is percent-encoded in rate-limit keys, so no two tools can share one. `requires_scope(auth, scope, tool_name=...)` sets the name for its audit lines when the tool is registered under another name than its function.
+- Only text that starts with the word `Error` counts as a failed call. `Errors found: 0` no longer does.
+- The database example runs its SQL on an in-memory SQLite table. It used to return the same three rows for any query.
+- Messages about a missing package now say how to install it from a checkout. They used to name `pip install mcp-server-toolkit[...]`, which installs the old 0.1.0 preview from PyPI.
+- A tool that returns text starting with `Error` is now recorded as a failed call (`tool.outcome=error`, `tool.success=false`). Before, the span said `ok`, while `cached_tool` already treated the same text as a failure.
+- Every toolkit decorator now runs a plain (non-async) function in a worker thread. Before, the function ran, then the call failed because its result was awaited. The threads are the ones the SDK uses for plain tools, not asyncio's default pool, so slow tools do not delay the signing-key lookup of another caller's sign-in.
+- A function that a toolkit decorator has registered cannot be decorated again under a different `name`; it raises `ValueError`, as stacking under one name already did. The same rule covers a function registered with the SDK's own `@mcp.tool()`. Register each function through one decorator.
 - `cached_tool` no longer caches a result that starts with `Error`. Before, `query_cheap` stored `Error: No cheap providers available.` for 300 s, so an identical call after providers recovered still returned the error. The routing eval pinned as `cheap-xfail-01` is now the passing case `cheap-recovery-01` (29/29), and `TestQueryCheapErrorsNotCached` covers it.
+- `cached_tool` on a `RedisCache` no longer stores a result that is not plain JSON, such as a pydantic model. A hit used to return altered data, which the client saw as an error. Such a call runs uncached and logs one warning per tool; return a dict, for example `model.model_dump(mode="json")`, to have it cached. The in-memory cache still stores any result.
 
 ### Security
 
+- `database_query`: a Unicode-escaped identifier (`U&"..."`) is refused. sqlglot kept the escapes while Postgres decoded them, so a denied function such as `pg_terminate_backend` passed the validator. The read-only role still blocked writes and ungranted tables, but the role could end its own other sessions. A live Postgres test covers it. Tested on sqlglot 30.24, 30.31 and 30.40, because newer versions decode these names themselves.
+- `database_query`: a denied function called in dot notation, `(value).function`, is refused. Postgres runs it as a normal call and the function check did not see it, so a caller could reach functions such as `pg_terminate_backend` within the limits of its database role. Writes stayed blocked by the statement check and the read-only transaction.
+- `database_query`: `EXPLAIN` options must be plain words, so a quoted or escaped `ANALYZE` is refused. The function list now also covers index maintenance, snapshot export, server configuration files and functions added in Postgres 17 and 18.
+- A written corpus of 137 SQL statements for the read-only check (`tests/adversarial/sql_corpus.jsonl`).
+- `APIKeyAuth.register_key(scopes=[])` grants no scope. Before, an empty list silently became `["read"]`; only an omitted `scopes` does now.
+- `cached_tool` keys on the server name and the registered tool name. Before, two tools built by one factory function shared entries and could return each other's results.
+- Servers that share one `rate_limiter` keep separate allowances for tools of the same name, and an id passed as an argument never counts against a caller verified over HTTP.
+- `RedisCache.clear()` deletes cache entries only. Before, it also deleted the rate limiter's windows when both used one Redis database, which reset every caller's limit.
+- `database_query` reports "SQL checking is unavailable" when `sqlglot` is not installed, instead of reporting a refusal. No query ran in either case.
 - Outbound calls share one address classifier (`mcp_toolkit.framework.net_safety`) covering IPv4 embedded in IPv6 (mapped, NAT64, 6to4); the A2A webhook is checked and never follows redirects, and DNS lookups run off the event loop. The scraper drops client auth, not just headers, when a redirect leaves the original origin, and scrape tools return a generic `ToolError` on refusal.
 - Gemini API keys are sent in the `x-goog-api-key` header, not URL query strings; the A2A example binds `127.0.0.1`.
 - Dependency bumps for advisories tracked by Dependabot: the `files` extra floor moves to `pypdf>=6.21.4` (GHSA-6c7f-9265-g8fw, GHSA-jr96-gvgh-j3r4, GHSA-gmh7-3g9r-mjh5: repeated/malformed xref and missing-object references could blow up runtimes; the bump also picks up the 6.20.x to 6.21.1 fixes), and the lock resolves `certifi` to 2026.10.23 (GHSA-6q48-6c7w-9gw2: emSign root CAs with compromised intermediate keys). `certifi` is transitive (via `httpx`); the floor applies to this repo's lockfile and environments, and a fresh downstream resolve takes the patched release by default.

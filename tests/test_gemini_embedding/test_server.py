@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from examples.servers.gemini_embedding.server import MockEmbeddingClient, configure
+from examples.servers.gemini_embedding.server import mcp as embedding_mcp
+from examples.servers.gemini_embedding.vector_store import InMemoryVectorStore
 from mcp_toolkit.framework.testing import MCPTestClient
-from mcp_toolkit.servers.gemini_embedding.server import MockEmbeddingClient, configure
-from mcp_toolkit.servers.gemini_embedding.server import mcp as embedding_mcp
-from mcp_toolkit.servers.gemini_embedding.vector_store import InMemoryVectorStore
 
 
 @pytest.fixture
@@ -150,7 +150,7 @@ class TestEmbeddingClientAwait:
 
         import httpx
 
-        from mcp_toolkit.servers.gemini_embedding.embedding_client import GeminiEmbeddingClient
+        from examples.servers.gemini_embedding.embedding_client import GeminiEmbeddingClient
 
         client = GeminiEmbeddingClient(api_key="test-key")
         mock_response = MagicMock()

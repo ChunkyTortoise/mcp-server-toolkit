@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mcp_toolkit.framework.errors import missing_extra
+
 
 @dataclass
 class ParsedFile:
@@ -91,7 +93,7 @@ class FileParser:
                 filename=filename,
                 file_type="pdf",
                 text="",
-                error="pypdf not installed. Install with: pip install 'mcp-server-toolkit[files]'",
+                error=missing_extra("pypdf", "files"),
             )
 
         reader = PdfReader(io.BytesIO(content))
@@ -137,7 +139,7 @@ class FileParser:
                 filename=filename,
                 file_type="excel",
                 text="",
-                error="openpyxl not installed. Install with: pip install openpyxl",
+                error=missing_extra("openpyxl", "files"),
             )
 
         wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)

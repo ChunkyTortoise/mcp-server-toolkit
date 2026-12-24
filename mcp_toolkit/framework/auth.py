@@ -12,7 +12,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from mcp_toolkit.framework.errors import Forbidden, Unauthorized
+from mcp.server.mcpserver.resolve import find_resolved_parameters
+
+from mcp_toolkit.framework._invoke import run_tool
+from mcp_toolkit.framework.errors import Forbidden, Unauthorized, missing_extra
 from mcp_toolkit.framework.telemetry import annotate_call
 
 audit_logger = logging.getLogger("mcp_toolkit.auth.audit")
@@ -62,11 +65,14 @@ class APIKeyAuth:
         scopes: list[str] | None = None,
         rate_limit: int = 100,
     ) -> APIKeyRecord:
-        """Register a new API key."""
+        """Register a new API key.
+
+        ``scopes`` omitted (None) grants ``read``. An empty list grants nothing.
+        """
         record = APIKeyRecord(
             key_hash=self.hash_key(api_key),
             client_id=client_id,
-            scopes=scopes or ["read"],
+            scopes=["read"] if scopes is None else list(scopes),
             rate_limit=rate_limit,
         )
         self._keys[record.key_hash] = record
@@ -207,8 +213,7 @@ class JWTAuth:
             logger.info("JWTAuth JWKS client initialised: %s", jwks_uri)
         except ImportError:
             raise ImportError(
-                "PyJWT[cryptography] is required for JWTAuth. "
-                "Install with: pip install 'mcp-server-toolkit[auth]'"
+                "JWTAuth needs PyJWT. " + missing_extra("PyJWT[cryptography]", "auth")
             ) from None
 
     async def authenticate(self, token: str) -> AuthResult:
@@ -280,7 +285,22 @@ class JWTAuth:
         return auth_result.authenticated and required_scope in auth_result.scopes
 
 
-def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
+def refuse_resolvers(func: Callable) -> None:
+    """Raise ``ValueError`` if ``func`` has ``Resolve(...)`` parameters.
+
+    The SDK runs resolvers before it calls the tool function, so before any check that
+    wraps the function. A refused call would still run them with the caller's arguments.
+    """
+    if names := ", ".join(find_resolved_parameters(func)):
+        raise ValueError(
+            f"Function {func.__name__!r} cannot have Resolve(...) parameters ({names}): they are "
+            "filled before the caller is checked. Load the value in the tool body instead."
+        )
+
+
+def requires_scope(
+    auth: APIKeyAuth | JWTAuth, scope: str, *, tool_name: str | None = None
+) -> Callable:
     """Decorator that enforces authentication and scope on an MCP tool.
 
     The wrapped tool must accept a ``token`` kwarg (for JWT) or ``api_key``
@@ -288,6 +308,11 @@ def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
     :class:`~mcp_toolkit.framework.errors.Unauthorized` or
     :class:`~mcp_toolkit.framework.errors.Forbidden` when authentication or the
     scope check fails, so MCP clients see ``isError`` and the tool body never runs.
+    A function with ``Resolve(...)`` parameters raises ``ValueError``, because the SDK
+    would run its resolvers before these checks.
+
+    Audit lines name the function. If the tool is registered under another name, pass
+    that as ``tool_name``; ``auth_tool`` does so itself.
 
     Usage::
 
@@ -298,6 +323,8 @@ def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
     """
 
     def decorator(func: Callable) -> Callable:
+        refuse_resolvers(func)
+
         @functools.wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             credential = (
@@ -310,12 +337,12 @@ def requires_scope(auth: APIKeyAuth | JWTAuth, scope: str) -> Callable:
             if scope and not auth.check_scope(result, scope):
                 _audit(
                     "scope.denied",
-                    tool=func.__name__,
+                    tool=tool_name or func.__name__,
                     client_id=result.client_id,
                     required_scope=scope,
                 )
                 raise Forbidden(f"Forbidden: scope {scope} required")
-            return await func(*args, **kwargs)
+            return await run_tool(func, args, kwargs)
 
         return wrapper
 
@@ -345,7 +372,7 @@ class OAuthAuth:
         """Issue a test token. Production should use a real authorization server."""
         payload = {
             "client_id": client_id,
-            "scopes": scopes or ["read"],
+            "scopes": ["read"] if scopes is None else list(scopes),
             "exp": time.time() + expires_in,
             "iss": self._issuer,
         }

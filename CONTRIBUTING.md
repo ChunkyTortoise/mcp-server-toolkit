@@ -31,11 +31,11 @@ The required coverage floor is 80%, matching [CI](.github/workflows/ci.yml). Pos
 ## Lint
 
 ```bash
-ruff check mcp_toolkit tests
-pyright mcp_toolkit
+ruff check mcp_toolkit tests examples/servers
+pyright mcp_toolkit examples/servers
 ```
 
-The dev dependency group in `pyproject.toml` pins pyright, so CI and local runs use one version and one type checker. Formatting can be checked with `ruff format --check mcp_toolkit tests`.
+The dev dependency group in `pyproject.toml` pins pyright, so CI and local runs use one version and one type checker. Formatting can be checked with `ruff format --check .`.
 
 Auto-fix:
 ```bash
@@ -45,11 +45,11 @@ ruff format .
 
 ## Adding a New Server
 
-1. Create `mcp_toolkit/servers/your_server/` with `__init__.py` and `server.py`, following [file_processing](mcp_toolkit/servers/file_processing/).
+1. A server that needs an outside account, or starts on mock data, belongs in `examples/servers/` and skips step 4. Otherwise create `mcp_toolkit/servers/your_server/` with `__init__.py` and `server.py`, following [file_processing](mcp_toolkit/servers/file_processing/).
 2. Register tools on an `EnhancedMCP` instance with `@mcp.tool()`, and provide a `main()` entry point, following the existing server.
 3. Add tests in `tests/test_your_server/`, including a successful tool call and rejected inputs.
 4. Add a CLI entry point under `[project.scripts]` in `pyproject.toml` if the server is executable.
-5. Document setup and usage in [examples/README.md](examples/README.md), and update the server inventory in `README.md` when it changes.
+5. Document setup and usage in [examples/README.md](examples/README.md), and update the server table there.
 6. Update `CHANGELOG.md` under `[Unreleased]`
 
 ## PR Process

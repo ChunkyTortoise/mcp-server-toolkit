@@ -223,3 +223,57 @@ async def test_vector_search_filter_value_is_bound_not_interpolated():
     ((sql, args),) = pool.executed
     assert "DROP" not in sql
     assert args[2] == "x'; DROP TABLE users; --"
+
+
+# ---------------------------------------------------------------------------
+# Unicode-escaped identifiers: U&"pg\005fsleep" is pg_sleep to Postgres
+# ---------------------------------------------------------------------------
+
+
+def _escaped(name: str) -> str:
+    return f'U&"\\{ord(name[0]):04x}{name[1:]}"'
+
+
+def test_unicode_escaped_denied_functions_are_refused():
+    for name in sorted(_DENIED_FUNCTIONS):
+        for sql in (f"SELECT {_escaped(name)}()", f"SELECT pg_catalog.{_escaped(name)}()"):
+            for validate in (validate_read_only, sql_safety.validate_single_read):
+                with pytest.raises(ValueError, match="Unicode-escaped identifier"):
+                    validate(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        'SELECT u&"pg\\005fsleep"(1)',
+        "SELECT U&\"pg!005fsleep\" UESCAPE '!' (1)",
+        'EXPLAIN SELECT U&"pg\\005fsleep"(1)',
+        'EXPLAIN (COSTS OFF) SELECT U&"pg\\005fsleep"(1)',
+        "SELECT 'caf\u00e9 \U0001f600',\r\n\tU&\"pg\\005fsleep\"(1)",
+        "SELECT 'a\\', U&\"pg\\005fsleep\"(1) --'",
+        'SELECT 1 --\r, U&"pg\\005fsleep"(1)',
+        "SELECT 'a'U&\"pg\\005fsleep\"",
+        'SELECT 1 /* /* */ */, U&"pg\\005fsleep"(1)',
+        'WITH t AS (SELECT U&"pg\\005fsleep"(1)) SELECT * FROM t',
+        'SELECT * FROM U&"forbidden\\005fsecrets"',
+    ],
+)
+def test_unicode_escaped_identifier_forms_are_refused(sql):
+    with pytest.raises(ValueError, match="Unicode-escaped identifier"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'U&\"x\"'",
+        'SELECT 1 /* U&"x" */',
+        'SELECT $$U&"x"$$',
+        "SELECT U&'d\\0061t'",
+        'SELECT u & "mask" FROM flags',
+        'SELECT "u"&"mask" FROM flags',
+        'SELECT menu&"mask" FROM flags',
+    ],
+)
+def test_unicode_lookalikes_stay_allowed(sql):
+    validate_read_only(sql)

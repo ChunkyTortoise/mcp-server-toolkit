@@ -9,13 +9,22 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections import OrderedDict
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
 
 class CacheBackend(ABC):
     """Abstract cache backend."""
+
+    #: True when ``get`` returns values rebuilt from JSON instead of the stored objects.
+    stores_json = False
 
     @abstractmethod
     async def get(self, key: str) -> Any | None: ...
@@ -109,6 +118,11 @@ class InMemoryCache(CacheBackend):
 _REDIS_TRANSIENT = (ConnectionError, TimeoutError, OSError)
 
 
+#: Prefix of every cache entry in Redis. The rate limiter keeps its state under
+#: ``mcp:ratelimit:`` in what may be the same database, so ``clear`` must not match it.
+_REDIS_PREFIX = "mcp:cache:"
+
+
 class RedisCache(CacheBackend):
     """Redis-backed cache.
 
@@ -121,6 +135,8 @@ class RedisCache(CacheBackend):
         fallback_to_memory: When True, swallow transient errors and fall back to an
                             in-memory cache instead of raising.  Defaults to False.
     """
+
+    stores_json = True
 
     def __init__(
         self,
@@ -158,7 +174,7 @@ class RedisCache(CacheBackend):
         if client is None:
             return await self._fallback.get(key)
         try:
-            raw = await client.get(f"mcp:{key}")
+            raw = await client.get(f"{_REDIS_PREFIX}{key}")
             return json.loads(raw) if raw else None
         except _REDIS_TRANSIENT as exc:
             if self._fallback_to_memory:
@@ -172,7 +188,7 @@ class RedisCache(CacheBackend):
             await self._fallback.set(key, value, ttl)
             return
         try:
-            await client.setex(f"mcp:{key}", ttl, json.dumps(value, default=str))
+            await client.setex(f"{_REDIS_PREFIX}{key}", ttl, json.dumps(value, default=str))
         except _REDIS_TRANSIENT as exc:
             if self._fallback_to_memory:
                 logger.warning("Redis set error (%s); writing to in-memory fallback.", exc)
@@ -186,7 +202,7 @@ class RedisCache(CacheBackend):
             await self._fallback.delete(key)
             return
         try:
-            await client.delete(f"mcp:{key}")
+            await client.delete(f"{_REDIS_PREFIX}{key}")
         except _REDIS_TRANSIENT as exc:
             if self._fallback_to_memory:
                 logger.warning("Redis delete error (%s); using in-memory fallback.", exc)
@@ -200,7 +216,7 @@ class RedisCache(CacheBackend):
             await self._fallback.clear()
             return
         try:
-            keys = await client.keys("mcp:*")
+            keys = await client.keys(f"{_REDIS_PREFIX}*")
             if keys:
                 await client.delete(*keys)
         except _REDIS_TRANSIENT as exc:
@@ -209,6 +225,48 @@ class RedisCache(CacheBackend):
                 await self._fallback.clear()
                 return
             raise
+
+
+class UncacheableArgumentsError(ValueError):
+    """An argument has no exact JSON form, so no key can tell its values apart."""
+
+
+#: Marks a value that is not plain JSON. A dict that holds it as a key is marked too.
+_TYPE = "\0type"
+
+#: Types whose ``repr`` is exact: two values with the same one are the same value.
+_EXACT_REPR = (bytes, date, datetime, Decimal, UUID)
+
+
+def _exact_json(value: Any) -> Any:
+    """``value`` as JSON that no different value shares; plain JSON comes back unchanged.
+
+    Types are compared exactly, because a subclass can hide what it holds. Any type
+    not listed here is refused by name only, as its text may be a secret or a mask.
+    """
+    kind = type(value)
+    body: Any
+    if value is None or kind in (bool, int, float, str):
+        return value
+    if kind is list:
+        return [_exact_json(item) for item in value]
+    if kind is dict:
+        if _TYPE not in value and all(type(name) is str for name in value):
+            return {name: _exact_json(item) for name, item in value.items()}
+        body = [[_exact_json(name), _exact_json(item)] for name, item in value.items()]
+    elif kind is tuple:
+        body = [_exact_json(item) for item in value]
+    elif isinstance(value, BaseModel):
+        # A tool can see which fields were sent, so {} and {"owner": null} differ.
+        state = [vars(value), value.__pydantic_extra__, value.__pydantic_private__]
+        body = [_exact_json(state), sorted(value.model_fields_set)]
+    elif isinstance(value, Enum):
+        body = _exact_json(value.value)
+    elif kind in _EXACT_REPR:
+        body = repr(value)
+    else:
+        raise UncacheableArgumentsError(f"a {kind.__qualname__} argument has no exact JSON form")
+    return {_TYPE: [f"{kind.__module__}.{kind.__qualname__}", body]}
 
 
 class CacheLayer:
@@ -229,8 +287,20 @@ class CacheLayer:
 
     @staticmethod
     def make_key(func_name: str, args: tuple, kwargs: dict) -> str:
-        raw = f"{func_name}:{json.dumps(args, default=str)}:{json.dumps(kwargs, sort_keys=True, default=str)}"
+        """Key for one call. Raises ``UncacheableArgumentsError`` rather than guess."""
+        positional = json.dumps(_exact_json(list(args)))
+        named = json.dumps(_exact_json(kwargs), sort_keys=True)
+        raw = f"{func_name}:{positional}:{named}"
         return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+    def replays_exactly(self, value: Any) -> bool:
+        """Whether a hit would return ``value`` itself, not an altered copy of it."""
+        if not self._backend.stores_json:
+            return True
+        try:
+            return _exact_json(value) == value
+        except UncacheableArgumentsError:
+            return False
 
     async def get(self, key: str) -> Any | None:
         return await self._backend.get(key)

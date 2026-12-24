@@ -1,10 +1,8 @@
-"""Fail-closed start-up for the pre-built servers that ship a mock client.
+"""Fail-closed start-up for the example servers, which default to a mock client.
 
-``mcp-toolkit-email``, ``-calendar``, ``-crm-ghl`` and ``-embedding`` default to
-an in-memory mock so the tools can be explored without credentials. A mock that
-starts silently looks like a working integration, so the console scripts refuse
-to start on a mock unless ``MCP_TOOLKIT_DEMO=1`` is set. Library use is
-unchanged: importing a server module and calling its tools still uses the mock.
+A mock that starts silently looks like a working integration, so running one of these
+servers exits with an error unless ``MCP_TOOLKIT_DEMO=1`` is set. Importing a server
+module and calling its tools still uses the mock.
 """
 
 from __future__ import annotations
@@ -30,7 +28,7 @@ def require_real_client_or_demo(
     how_to_configure: str,
     env: Mapping[str, str] | None = None,
 ) -> None:
-    """Exit with status 2 when ``server`` would start on a mock without the demo flag.
+    """Exit with an error when ``server`` would start on a mock without the demo flag.
 
     With the flag set, a mock start is allowed and announced on stderr (stdout
     carries the MCP stdio stream, so it must stay clean).

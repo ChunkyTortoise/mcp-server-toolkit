@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from mcp_toolkit.servers.gemini_embedding.vector_store import (
+from examples.servers.gemini_embedding.vector_store import (
     IndexedItem,
     InMemoryVectorStore,
     cosine_similarity,

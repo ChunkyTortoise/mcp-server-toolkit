@@ -341,3 +341,18 @@ class TestRedisSlidingWindowIntegration:
             assert await client.exists(backend._redis_key(key)) == 0
         finally:
             await limiter.reset(key)
+
+    async def test_clear_of_the_cache_keeps_an_exhausted_limit(self):
+        from mcp_toolkit.framework.caching import RedisCache
+
+        key = f"itest-{uuid.uuid4().hex}"
+        limiter = RateLimiter(backend=RedisSlidingWindow(REDIS_URL))
+        cache = RedisCache(REDIS_URL)
+        try:
+            assert await limiter.check(key, max_calls=1, window=60) is True
+            await cache.set(key, "cached")
+            await cache.clear()
+            assert await cache.get(key) is None
+            assert await limiter.check(key, max_calls=1, window=60) is False
+        finally:
+            await limiter.reset(key)

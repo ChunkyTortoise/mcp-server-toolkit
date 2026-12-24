@@ -130,3 +130,15 @@ def test_url_only_contains_claim_is_reported_not_a_keyerror() -> None:
     problems, valid = cc.validate_claims({"claims": [claim]})
     assert any("needs an `artifact` file" in p.message for p in problems)
     assert cc.check_artifacts(valid) == []
+
+
+def test_the_smoke_check_date_is_the_date_of_the_committed_report(ledger: dict) -> None:
+    root = Path(__file__).resolve().parents[1]
+    report = (root / "evals/RESULTS.md").read_text()
+    ran = re.search(r"^Last run: (\d{4}-\d{2}-\d{2})", report, re.M)
+    assert ran is not None
+    claim = next(c for c in ledger["claims"] if c["id"] == "recovery-quality-evals")
+    assert claim["date"] == ran[1]
+    for page in ("README.md", "docs/EVIDENCE.md"):
+        row = next(x for x in (root / page).read_text().splitlines() if "**10/10**" in x)
+        assert ran[1] in row, page

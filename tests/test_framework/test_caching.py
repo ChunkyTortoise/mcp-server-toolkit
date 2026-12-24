@@ -1,12 +1,179 @@
 """Tests for caching module."""
 
 import asyncio
+import fnmatch
+import hashlib
 import json
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
+from enum import KEEP, Enum, Flag, StrEnum
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import UUID
 
 import pytest
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr
 
 from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache, RedisCache
+
+
+class Account(BaseModel):
+    name: str = "a"
+    token: str = Field(default="", repr=False)
+
+
+class Filter(BaseModel):
+    owner: str | None = None
+
+
+class OtherFilter(Filter):
+    pass
+
+
+class Open(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class Stamped(BaseModel):
+    _stamp: str = PrivateAttr(default="")
+
+
+def _stamped(stamp: str) -> Stamped:
+    model = Stamped()
+    model._stamp = stamp
+    return model
+
+
+class Login(BaseModel):
+    password: SecretStr
+
+
+class Color(StrEnum):
+    RED = "red"
+
+
+class Size(Enum):
+    S = 1
+    M = 2
+
+
+class Grade(Enum):
+    S = 1
+
+
+@dataclass
+class Point:
+    x: int
+
+
+class Masked(str):
+    """A home-made secret: its text says nothing about what it holds."""
+
+    def __new__(cls, raw: str) -> "Masked":
+        masked = super().__new__(cls, "***")
+        masked.raw = raw
+        return masked
+
+
+#: Pairs of different arguments. A tool can tell each pair apart, so a cache must too.
+DIFFERENT = {
+    "secret": (SecretStr("one"), SecretStr("two")),
+    "field-hidden-from-repr": (Account(token="one"), Account(token="two")),
+    "field-left-out-or-null": (Filter(), Filter(owner=None)),
+    "model-holding-a-secret": (Login(password="one"), Login(password="two")),
+    "masked-str": (Masked("one"), Masked("two")),
+    "enum-or-its-text": (Color.RED, "red"),
+    "enum-members": (Size.S, Size.M),
+    "enum-classes": (Size.S, Grade.S),
+    "model-classes": (Filter(), OtherFilter()),
+    "model-extra-fields": (Open(a="one"), Open(a="two")),
+    "model-private-values": (_stamped("one"), _stamped("two")),
+    "tuple-or-list": ((1, 2), [1, 2]),
+    "int-or-str-dict-key": ({1: "a"}, {"1": "a"}),
+    "date-or-its-text": (date(2026, 1, 2), "2026-01-02"),
+    "same-instant-other-zone": (
+        datetime(2026, 1, 2, 12, tzinfo=UTC),
+        datetime(2026, 1, 2, 13, tzinfo=timezone(timedelta(hours=1))),
+    ),
+    "uuid-or-its-text": (UUID(int=1), str(UUID(int=1))),
+    "decimal-or-its-text": (Decimal("1.0"), "1.0"),
+    "decimal-precision": (Decimal("1.0"), Decimal("1.00")),
+    "bytes-or-their-text": (b"a", "b'a'"),
+    "model-or-its-text": (Account(), "name='a'"),
+    "bool-or-int": (True, 1),
+    "int-or-float": (1, 1.0),
+    "value-or-its-encoded-form": (
+        Decimal("1"),
+        {"\0type": ["decimal.Decimal", "Decimal('1')"]},
+    ),
+}
+
+
+def _key(value: object) -> str | None:
+    """The key of a call with ``value``, or None when the call is not cacheable."""
+    try:
+        return CacheLayer.make_key("f", (), {"v": value})
+    except ValueError:
+        return None
+
+
+class TestMakeKey:
+    @pytest.mark.parametrize("nest", [lambda v: v, lambda v: [v], lambda v: {"in": [{"v": v}]}])
+    @pytest.mark.parametrize("pair", DIFFERENT.values(), ids=DIFFERENT.keys())
+    def test_different_arguments_never_share_a_key(self, pair, nest):
+        first, second = (_key(nest(value)) for value in pair)
+        assert first is None or first != second
+
+    def test_plain_json_arguments_keep_their_key(self):
+        """The format before typed encoding, so a shared Redis stays warm on upgrade."""
+        key = CacheLayer.make_key(
+            "f", ("a", 1, 2.5, True, None), {"q": {"b": [1, "x"], "a": None}, "n": "\u00e9"}
+        )
+        text = r'f:["a", 1, 2.5, true, null]:{"n": "\u00e9", "q": {"a": null, "b": [1, "x"]}}'
+        assert key == hashlib.sha256(text.encode()).hexdigest()[:32]
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: Account(token="one"),
+            lambda: Account(name="b", token="one"),
+            lambda: Color.RED,
+            lambda: Size.M,
+            lambda: (1, (2, 3)),
+            lambda: {1: "a", 2: "b"},
+            lambda: date(2026, 1, 2),
+            lambda: datetime(2026, 1, 2, tzinfo=UTC),
+            lambda: UUID(int=1),
+            lambda: Decimal("1.0"),
+        ],
+    )
+    def test_equal_typed_arguments_share_a_key(self, make):
+        assert _key(make()) is not None
+        assert _key(make()) == _key(make())
+
+    @pytest.mark.parametrize(
+        ("value", "kind"),
+        [
+            (SecretStr("hunter2"), "SecretStr"),
+            (Login(password="hunter2"), "SecretStr"),
+            ([{"deep": (SecretStr("hunter2"),)}], "SecretStr"),
+            (Masked("hunter2"), "Masked"),
+            (Point(1), "Point"),
+            ({1, 2}, "set"),
+            (object(), "object"),
+        ],
+    )
+    def test_refuses_a_type_it_cannot_write_exactly(self, value, kind):
+        with pytest.raises(ValueError, match=kind) as refused:
+            CacheLayer.make_key("f", (), {"v": value})
+        assert "hunter2" not in str(refused.value)
+        assert "hunter2" not in repr(refused.value.__context__)
+
+    def test_unnamed_flag_values_do_not_share_a_key(self):
+        class Loose(Flag, boundary=KEEP):
+            READ = 1
+
+        assert _key(Loose(8)) != _key(Loose(16))
 
 
 class TestInMemoryCache:
@@ -140,7 +307,7 @@ class TestRedisCache:
         cache._client = mock_client
 
         await cache.set("mykey", "value")
-        assert seen_keys[0] == "mcp:mykey"
+        assert seen_keys[0] == "mcp:cache:mykey"
 
     async def test_delete_calls_redis(self):
         cache = RedisCache()
@@ -154,12 +321,17 @@ class TestRedisCache:
         cache._client = mock_client
 
         await cache.delete("target")
-        assert "mcp:target" in deleted
+        assert "mcp:cache:target" in deleted
 
-    async def test_clear_deletes_all_mcp_keys(self):
+    async def test_clear_deletes_cache_keys_only(self):
         cache = RedisCache()
         mock_client = self._make_mock_redis()
-        mock_client.keys = AsyncMock(return_value=["mcp:a", "mcp:b"])
+        stored = ["mcp:cache:a", "mcp:cache:b", "mcp:ratelimit:caller"]
+
+        async def matching(pattern):
+            return [k for k in stored if fnmatch.fnmatch(k, pattern)]
+
+        mock_client.keys = matching
         deleted: list = []
 
         async def capture_delete(*keys):
@@ -169,8 +341,7 @@ class TestRedisCache:
         cache._client = mock_client
 
         await cache.clear()
-        assert "mcp:a" in deleted
-        assert "mcp:b" in deleted
+        assert deleted == ["mcp:cache:a", "mcp:cache:b"]
 
     async def test_clear_with_no_keys_is_safe(self):
         cache = RedisCache()

@@ -11,6 +11,8 @@ import asyncio
 import logging
 import os
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from mcp_toolkit.framework.testing import MCPTestClient
 from mcp_toolkit.servers.multi_llm import multi_llm_server
 from mcp_toolkit.servers.multi_llm.models import ProviderName
@@ -51,6 +53,14 @@ def build_providers() -> dict:
     return providers
 
 
+async def ask(client: MCPTestClient, tool: str, prompt: str) -> str:
+    """Call a routing tool. It raises ToolError when no provider answers."""
+    try:
+        return await client.call_tool(tool, {"prompt": prompt})
+    except ToolError as exc:
+        return str(exc)
+
+
 async def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     providers = build_providers()
@@ -68,16 +78,12 @@ async def main() -> None:
     print(provider_list)
 
     # Route to the cheapest available model
-    cheap_result = await client.call_tool("query_cheap", {"prompt": "What is 2 + 2?"})
     print("\n--- query_cheap ---")
-    print(cheap_result)
+    print(await ask(client, "query_cheap", "What is 2 + 2?"))
 
     # Route to the best available model
-    best_result = await client.call_tool(
-        "query_best", {"prompt": "Explain async/await in one sentence."}
-    )
     print("\n--- query_best ---")
-    print(best_result)
+    print(await ask(client, "query_best", "Explain async/await in one sentence."))
 
     # Query all providers in parallel and compare
     opinion_result = await client.call_tool(
