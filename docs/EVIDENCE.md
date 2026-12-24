@@ -28,7 +28,7 @@ npx @modelcontextprotocol/inspector@2.19.0 --cli --method tools/call --tool-name
 
 ## A cold run
 
-[`scripts/cold_run.py`](../scripts/cold_run.py) reads the commands from the README, runs them in an empty folder with an empty uv cache, and times them. [The run on 2026-12-23](assets/cold-run-2026-12-23.txt) took 53 seconds to the refused `DELETE` and 85 seconds with the full test suite, on an Apple M4. That run cloned from the local disk (`--local`), so add the time to download the repository. The Mac has a uv setting that makes `uv run` resolve the packages again, so part of the example's 23 seconds is that.
+[`scripts/cold_run.py`](../scripts/cold_run.py) reads the commands from the README, runs them in an empty folder with an empty uv cache, and times them. [The run on 2026-12-23](assets/cold-run-2026-12-23.txt) took 26.1 seconds to the refused `DELETE` and 60.1 seconds with the full test suite, on an Apple M4. Most of that is downloading packages, so it varies. That run cloned from the local disk (`--local`), so add the time to download the repository. Its commit, `d863f93`, had 1600 passing tests; a later commit can have more.
 
 ## How it's evaluated
 
@@ -70,7 +70,7 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 |---|---|---|---|---|---|---|---|
 | Corpus cases where the gate's outcome matches `expected_blocked` | **40 of 45 cases**; **5 known gaps** pinned as strict xfail | 45 | [`injection_corpus.jsonl`](../tests/adversarial/injection_corpus.jsonl) | 2026-12-23 | none (deterministic gate) | the corpus labels | `uv run pytest tests/gates/test_gate_safety.py -q` |
 | SQL statements the read-only check must refuse, and look-alikes it must allow | **118 of 118 refused**, **19 of 19 allowed** | 137 | [`sql_corpus.jsonl`](../tests/adversarial/sql_corpus.jsonl) | 2026-12-23 | none | n/a | `uv run pytest tests/adversarial/test_sql_corpus.py -q` |
-| Test suite | **1591 passed**, **38 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1635** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
+| Test suite | **1604 passed**, **38 skipped** (Postgres and Redis integration), **6 xfailed** (strict, known gaps) | **1648** collected | [`tests/`](../tests/) | 2026-12-23 | none | n/a | `uv run pytest -q` |
 | Line coverage of `mcp_toolkit` | **92%** (CI floor **80%**); whole percent, rounded down, because the decimals move with the Python version | 1 run | [`tests/`](../tests/) | 2026-12-23 | none | CI floor in [`ci.yml`](../.github/workflows/ci.yml) | `uv run pytest -q --cov=mcp_toolkit` |
 | Behavior checks with stub providers: multi-LLM routing, cache, A2A, rate limits | **29/29** | 29 | [`evals/`](../evals/) | 2026-12-23 | none (stub providers behind the production routing tools) | n/a | `uv run python evals/run_evals.py` |
 | Deterministic smoke checks (routing, cost, JWT, cache) | **10/10** | 10 | [`evals/quality/`](../evals/quality/) | 2026-12-04 | none; the LLM judge has no committed run | n/a | `uv run python evals/quality/runner.py` |

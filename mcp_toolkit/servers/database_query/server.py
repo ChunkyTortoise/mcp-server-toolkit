@@ -77,7 +77,8 @@ class DatabaseServerSettings:
 
     ``http`` None means local (stdio or in-process) with no auth. With ``http`` set,
     exactly one of ``jwks_uri`` and ``jwt_secret`` is required, and each verified caller
-    may run ``run_sql`` ``max_calls_per_minute`` times a minute in this process.
+    may call ``run_sql`` ``max_calls_per_minute`` times a minute in this process. The two
+    tools that call an ``llm`` have the same limit, each counted on its own.
     """
 
     max_rows: int = 100
@@ -223,13 +224,14 @@ def create_server(
             raise ToolError(_DB_ERROR_MESSAGES.get(name, "Query failed")) from None
         return _format_rows(rows, truncated, settings)
 
-    run_sql_guard = (
+    # Over HTTP, every tool that runs caller SQL or calls the model has its own allowance.
+    limited_tool = (
         server.traced_tool
         if settings.http is None
         else partial(server.guarded_tool, scope=READ_SCOPE, max_calls=settings.max_calls_per_minute)
     )
 
-    @run_sql_guard(title="Run read-only SQL", annotations=READ_ONLY)
+    @limited_tool(title="Run read-only SQL", annotations=READ_ONLY)
     async def run_sql(sql: str) -> str:
         """Run one read-only SQL statement and return the rows as a markdown table.
 
@@ -276,7 +278,7 @@ def create_server(
             raise ToolError("Generated SQL was refused by the read-only policy")
         return validated, schema
 
-    @server.traced_tool(title="Answer a question with SQL", annotations=READ_ONLY)
+    @limited_tool(title="Answer a question with SQL", annotations=READ_ONLY)
     async def query_database(question: str) -> str:
         """Convert a natural language question to read-only SQL and run it.
 
@@ -289,7 +291,7 @@ def create_server(
         table = await run_validated(sql)
         return f"**Query:**\n```sql\n{sql}\n```\n\n**Results:**\n{table}"
 
-    @server.traced_tool(title="Show SQL for a question", annotations=READ_ONLY)
+    @limited_tool(title="Show SQL for a question", annotations=READ_ONLY)
     async def explain_query(question: str) -> str:
         """Generate read-only SQL for a question and show it without running it.
 

@@ -33,6 +33,11 @@ from mcp_toolkit.framework.telemetry import TelemetryProvider, annotate_call
 logger = logging.getLogger(__name__)
 
 
+def _tool_name(func: Callable, tool_kwargs: dict[str, Any]) -> str:
+    """The registered name. Tools built by one factory all share ``func.__name__``."""
+    return tool_kwargs.get("name") or func.__name__
+
+
 def _is_error_result(result: Any) -> bool:
     """True for the "Error..." string convention tools use to report failures."""
     return isinstance(result, str) and result.startswith("Error")
@@ -200,7 +205,7 @@ class EnhancedMCP(MCPServer):
         Under two names, the inner tool would stay callable without the outer guard. The
         same goes for a function that ``@mcp.tool()`` registered, wrapped or not.
         """
-        name = tool_kwargs.get("name") or func.__name__
+        name = _tool_name(func, tool_kwargs)
         plain = [tool.fn for tool in self._tool_manager.list_tools()]
         if (
             hasattr(func, _REGISTERED)
@@ -255,7 +260,7 @@ class EnhancedMCP(MCPServer):
             raise ValueError("window_seconds must be at least 1")
 
         def decorator(func: Callable) -> Callable:
-            tool_name = tool_kwargs.get("name") or func.__name__
+            tool_name = _tool_name(func, tool_kwargs)
             refuse_resolvers(func)
             signature = inspect.signature(func)
             if auth is not None and not set(_CREDENTIAL_ARGUMENTS) & set(signature.parameters):
@@ -322,9 +327,11 @@ class EnhancedMCP(MCPServer):
         """
 
         def decorator(func: Callable) -> Callable:
+            tool_name = _tool_name(func, tool_kwargs)
+
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
-                async with self._telemetry.tool_call(func.__name__):
+                async with self._telemetry.tool_call(tool_name):
                     access = get_request_access_token()
                     if access is not None:
                         annotate_call(
@@ -362,14 +369,13 @@ class EnhancedMCP(MCPServer):
         """
 
         def decorator(func: Callable) -> Callable:
-            # The registered name, not func.__name__: tools built by one factory share that.
-            tool_name = tool_kwargs.get("name") or func.__name__
+            tool_name = _tool_name(func, tool_kwargs)
             warned = False
 
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 nonlocal warned
-                async with self._telemetry.tool_call(func.__name__) as call:
+                async with self._telemetry.tool_call(tool_name) as call:
                     access = get_request_access_token()
                     if access is not None:
                         annotate_call(
@@ -429,9 +435,11 @@ class EnhancedMCP(MCPServer):
         """
 
         def decorator(func: Callable) -> Callable:
+            tool_name = _tool_name(func, tool_kwargs)
+
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
-                async with self._telemetry.tool_call(func.__name__):
+                async with self._telemetry.tool_call(tool_name):
                     verified = _Caller.from_http()
                     if verified is not None:
                         caller_id: Any = verified.id
@@ -448,13 +456,11 @@ class EnhancedMCP(MCPServer):
                             "rate_limited_tool(%s): no caller_id/client_id/user_id in kwargs; "
                             "all unidentified callers share a single rate-limit bucket. "
                             "Pass one of those kwargs to get per-caller limiting.",
-                            func.__name__,
+                            tool_name,
                         )
-                    rate_key = self._rate_key("limited/argument", func.__name__, str(caller_id))
+                    rate_key = self._rate_key("limited/argument", tool_name, str(caller_id))
                     if verified is not None:
-                        rate_key = self._rate_key(
-                            "limited/verified", func.__name__, verified.rate_key
-                        )
+                        rate_key = self._rate_key("limited/verified", tool_name, verified.rate_key)
                     allowed = await self._rate_limiter.check(
                         key=rate_key,
                         max_calls=max_calls,
@@ -463,7 +469,7 @@ class EnhancedMCP(MCPServer):
                     if not allowed:
                         _audit(
                             "rate_limit.rejected",
-                            tool=func.__name__,
+                            tool=tool_name,
                             # caller_id is a tool argument and may be personal data;
                             # a hash prefix still correlates repeat offenders.
                             caller_hash=_hash_id(str(caller_id)),
@@ -495,11 +501,12 @@ class EnhancedMCP(MCPServer):
         from mcp_toolkit.framework.auth import requires_scope
 
         def decorator(func: Callable) -> Callable:
-            guarded = requires_scope(auth, required_scope)(func)
+            tool_name = _tool_name(func, tool_kwargs)
+            guarded = requires_scope(auth, required_scope, tool_name=tool_name)(func)
 
             @functools.wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
-                async with self._telemetry.tool_call(func.__name__):
+                async with self._telemetry.tool_call(tool_name):
                     return _recorded(await guarded(*args, **kwargs))
 
             wrapper.__wrapped__ = func

@@ -89,7 +89,9 @@ async def _jwt_valid_hs256() -> str:
         "eval-secret-long-enough-for-hs256-32",
         algorithm="HS256",
     )
-    auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
+    auth = JWTAuth(
+        secret="eval-secret-long-enough-for-hs256-32"  # gitleaks:allow (throwaway eval secret)
+    )
     result = await auth.authenticate(token)
     return "authenticated" if result.authenticated else f"rejected: {result.error}"
 
@@ -106,7 +108,9 @@ async def _jwt_expired_rejected() -> str:
         "eval-secret-long-enough-for-hs256-32",
         algorithm="HS256",
     )
-    auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
+    auth = JWTAuth(
+        secret="eval-secret-long-enough-for-hs256-32"  # gitleaks:allow (throwaway eval secret)
+    )
     result = await auth.authenticate(token)
     return "rejected" if not result.authenticated else "authenticated"
 
@@ -123,7 +127,9 @@ async def _jwt_wrong_secret_rejected() -> str:
         "eval-wrong-secret-long-enough-for-hs256",  # gitleaks:allow (throwaway eval secret)
         algorithm="HS256",
     )
-    auth = JWTAuth(secret="eval-secret-long-enough-for-hs256-32")  # gitleaks:allow (throwaway eval secret)
+    auth = JWTAuth(
+        secret="eval-secret-long-enough-for-hs256-32"  # gitleaks:allow (throwaway eval secret)
+    )
     result = await auth.authenticate(token)
     return "rejected" if not result.authenticated else "authenticated"
 
