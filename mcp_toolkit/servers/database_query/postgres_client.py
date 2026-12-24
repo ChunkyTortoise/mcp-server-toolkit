@@ -47,15 +47,17 @@ _validate_read_only = validate_read_only
 
 
 def _row_size(row: Any) -> int:
-    """Approximate bytes of one row: text as UTF-8, binary as is, others as their str()."""
+    """Approximate bytes of one row: binary as is, anything else as UTF-8 text.
+
+    An array or decoded JSON counts as its ``str()``, so its punctuation counts too.
+    """
     total = 0
     for value in row.values():
-        if isinstance(value, str):
-            total += len(value) if value.isascii() else len(value.encode("utf-8", "replace"))
-        elif isinstance(value, (bytes, bytearray, memoryview)):
+        if isinstance(value, (bytes, bytearray, memoryview)):
             total += len(value)
         elif value is not None:
-            total += len(str(value))
+            text = value if isinstance(value, str) else str(value)
+            total += len(text) if text.isascii() else len(text.encode("utf-8", "replace"))
     return total
 
 

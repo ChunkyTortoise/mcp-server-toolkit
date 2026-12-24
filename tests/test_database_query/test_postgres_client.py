@@ -233,6 +233,20 @@ async def test_fetch_bounded_counts_encoded_bytes_not_characters():
     assert (len(rows), conn.cursor_obj.read, truncated) == (1, 1, True)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cell",
+    [["\u20ac" * 400], [["\u20ac" * 200], ["\u20ac" * 200]], {"key": "\u20ac" * 400}],
+    ids=["array", "nested array", "decoded json"],
+)
+async def test_fetch_bounded_counts_encoded_bytes_inside_a_container(cell):
+    """The text in each cell is 1200 bytes, as in a text[] column, so one row is enough."""
+    conn = _FakeConn([{"cell": cell} for _ in range(50)])
+    client = PostgresClient(pool=_FakePool(conn), max_result_bytes=1000)
+    rows, truncated = await client.fetch_bounded("SELECT cell FROM big", max_rows=100)
+    assert (len(rows), conn.cursor_obj.read, truncated) == (1, 1, True)
+
+
 @pytest.mark.parametrize("name", ["statement_timeout_ms", "max_result_bytes"])
 @pytest.mark.parametrize("value", [0, -1, True, 1.5])
 def test_client_limits_must_be_positive_integers(name, value):
