@@ -42,6 +42,7 @@ STEPS = (
     ("Agent calls a tool", "tools/call over HTTP", ""),
     ("Is the token valid?", "signature, expiry, audience", "No: Unauthorized"),
     ("Does it carry the scope?", "for example db:read", "No: Forbidden"),
+    ("Is the caller under the limit?", "60 calls a minute by default", "No: Rate limited"),
     ("Is the SQL one plain read?", "sqlglot parses the statement", "No: Query refused"),
     ("Postgres runs it", "READ ONLY, with a row cap", ""),
 )
@@ -86,12 +87,14 @@ b{{font-weight:600}} p{{margin:0}}
 mark{{background:#f2d13d;color:#14212b;padding:3px 2px}}
 .stop{{color:{colors["stop"]};font-weight:600}}
 .quiet{{color:{colors["quiet"]}}}
-.step{{display:flex;align-items:center;gap:12px}}
-.step .paper{{width:400px;flex-shrink:0;padding:12px 18px}}
-.step b{{display:block;font-size:26px;line-height:1.25}}
-.step span{{color:#51606b}}
-.dash{{width:22px;height:2px;background:{colors["stop"]}}}
-.join{{width:2px;height:22px;margin-left:200px;background:{colors["quiet"]}}}
+.step{{display:flex;align-items:center;gap:10px}}
+.step .paper{{width:412px;flex-shrink:0;padding:10px 16px}}
+.step b{{display:block;font-size:27px;line-height:1.25}}
+.step span{{color:#51606b;font-size:27px;line-height:1.3}}
+.dash{{width:16px;flex-shrink:0;height:2px;background:{colors["stop"]}}}
+.join{{position:relative;width:2px;height:24px;margin-left:205px;background:{colors["quiet"]}}}
+.join::after{{content:'';position:absolute;left:-6px;bottom:0;border:7px solid transparent;
+  border-top:10px solid {colors["quiet"]};border-bottom:0}}
 </style><body>{body}</body>"""
 
 
@@ -117,8 +120,8 @@ def _request_path(theme: str) -> str:
             f'<div class="step"><div class="paper"><b>{title}</b><span>{detail}</span></div>'
             f"{side}</div>"
         )
-    body = f'<div style="padding:28px 30px">{"<div class=join></div>".join(rows)}</div>'
-    return _page(theme, 720, 616, body)
+    body = f'<div style="padding:28px 10px 28px 28px">{"<div class=join></div>".join(rows)}</div>'
+    return _page(theme, 720, 730, body)
 
 
 def _social() -> str:
@@ -137,7 +140,7 @@ def pictures() -> dict[str, tuple[str, int, int, int]]:
     out: dict[str, tuple[str, int, int, int]] = {}
     for theme in THEMES:
         out[f"hero-{theme}.png"] = (_hero(theme), 720, 464, 2)
-        out[f"request-path-{theme}.png"] = (_request_path(theme), 720, 616, 2)
+        out[f"request-path-{theme}.png"] = (_request_path(theme), 720, 730, 2)
     out["social-preview.png"] = (_social(), 1280, 640, 1)
     return out
 

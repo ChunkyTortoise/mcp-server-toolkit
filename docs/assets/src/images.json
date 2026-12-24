@@ -1,22 +1,22 @@
 {
   "hero-light.png": {
-    "html": "13efd8c3e70b81d508590815edb487800b66cdfc6fa6fcec9a765d6cf9eff463",
+    "html": "dd79303153e6b71a02e225ab65c91d49d3b49a5c69eb997b99647948025caa33",
     "png": "64f1fd7820c0c3f8a58e149d7b0397cd76980333a627e15ce988cb131b4f2b6f"
   },
   "request-path-light.png": {
-    "html": "130250fdd03e3b8ff7ac66c48919eaa49700af69004bdf4a4f1834c4d03ec1c0",
-    "png": "df50291983bd0c92879f0b4f7277656d158a89589c8b328b35200d80caa53dd3"
+    "html": "b9841c2734ed3783fa6725ca882ddde42669ed2e72dba8d9638b084822cbbde7",
+    "png": "71c734def1c7632a857c2c51f45f2bc47ab3353ea74b61870b6d791234dcae10"
   },
   "hero-dark.png": {
-    "html": "b7335ca5c15a839531cd9e2ca0f7ddb97656e7b9a23da17a03f2cb9fdb3912f0",
+    "html": "a21c0a8df7963db565b27105a47d3a4f9763cd4ca0c03bf5569c487cb0e36979",
     "png": "7a06e9439299a6539338b56dc09aa5c65e9577b894b4dc74b66dacc3ef01d853"
   },
   "request-path-dark.png": {
-    "html": "7693a952afabbaee48f941dad2ee6f786b3c8dbf3e5c529f76dfbfb8845fa30d",
-    "png": "1b7049a86b99650da05ad56fc8aea639da13589154fd520f54aa0ac7f760796a"
+    "html": "4718983c209bee5556b7bd1add4f751fd57aefbd64f2a995086c4f744363426f",
+    "png": "bc72e1844df4f413049ed161e0ba3c4441fc3ce2e181aca0a8de8ea4595b7aef"
   },
   "social-preview.png": {
-    "html": "2cdfb5b9282b6ddcb2e2825b1a510987c0f329413d01b02dba2c29f0b88b9f1e",
+    "html": "5c879b280f1ffb00f90fef793624dbacffa3d3ba9d594b50ac0658df1f02958c",
     "png": "80ac5f331d464f2afbe7552f4554034e056947e23baeffe3150a267155cd127c"
   }
 }
