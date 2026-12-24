@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Annotated
 
 import jwt
@@ -308,6 +311,41 @@ async def test_a_function_without_async_runs_once_off_the_event_loop(decorator):
 
     assert await call(MCPTestClient(mcp), mint()) == (False, "refunded 42")
     assert len(threads) == 1 and threads[0] != threading.get_ident()
+
+
+async def test_a_slow_plain_tool_does_not_hold_up_a_jwks_sign_in(monkeypatch):
+    """The signing-key lookup uses the event loop's default pool, so tools must not fill it."""
+    auth = JWTAuth(jwks_uri="https://idp.example/jwks", audience="orders", algorithms=["HS256"])
+    monkeypatch.setattr(
+        auth._jwks_client, "get_signing_key_from_jwt", lambda token: SimpleNamespace(key=SECRET)
+    )
+    mcp = EnhancedMCP("orders")
+    started, release = threading.Event(), threading.Event()
+
+    @mcp.guarded_tool(auth=JWTAuth(secret=SECRET), scope="orders:write", max_calls=1)
+    def export(token: str = "") -> str:
+        started.set()
+        release.wait(10)
+        return "exported"
+
+    @mcp.guarded_tool(auth=auth, scope="orders:write", max_calls=1)
+    async def refund(order_id: str, token: str = "") -> str:
+        return f"refunded {order_id}"
+
+    client = MCPTestClient(mcp)
+    with ThreadPoolExecutor(max_workers=1) as pool:  # one slow tool is enough to fill it
+        asyncio.get_running_loop().set_default_executor(pool)
+        slow = asyncio.create_task(client.call_tool("export", {"token": mint()}))
+        try:
+            while not started.is_set():
+                await asyncio.sleep(0.01)
+            signed_in = asyncio.create_task(call(client, mint(aud="orders")))
+            done, _ = await asyncio.wait({signed_in}, timeout=2)
+            assert done, "the sign-in waited for the slow tool"
+            assert signed_in.result() == (False, "refunded 42")
+        finally:
+            release.set()
+            assert await slow == "exported"
 
 
 async def test_a_local_caller_argument_cannot_spend_a_guarded_allowance():
