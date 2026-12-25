@@ -61,14 +61,7 @@ class DataExtractor:
             "JSON:"
         )
 
-    async def extract_with_schema(
-        self,
-        text: str,
-        schema: dict[str, Any],
-        source_url: str = "",
-    ) -> ExtractionResult:
-        """Extract data matching a JSON schema from text."""
-        prompt = self._build_schema_prompt(text, schema)
+    async def _run(self, prompt: str, source_url: str) -> ExtractionResult:
         raw = ""
         try:
             raw = await self._llm.generate(prompt)
@@ -97,6 +90,15 @@ class DataExtractor:
                 error=str(e),
             )
 
+    async def extract_with_schema(
+        self,
+        text: str,
+        schema: dict[str, Any],
+        source_url: str = "",
+    ) -> ExtractionResult:
+        """Extract data matching a JSON schema from text."""
+        return await self._run(self._build_schema_prompt(text, schema), source_url)
+
     async def extract_freeform(
         self,
         text: str,
@@ -104,34 +106,7 @@ class DataExtractor:
         source_url: str = "",
     ) -> ExtractionResult:
         """Extract data from text based on a natural language description."""
-        prompt = self._build_freeform_prompt(text, description)
-        raw = ""
-        try:
-            raw = await self._llm.generate(prompt)
-            data = json.loads(raw)
-            return ExtractionResult(
-                data=data,
-                source_url=source_url,
-                extraction_prompt=prompt,
-                raw_response=raw,
-            )
-        except json.JSONDecodeError as e:
-            return ExtractionResult(
-                data={},
-                source_url=source_url,
-                extraction_prompt=prompt,
-                raw_response=raw,
-                success=False,
-                error=f"Invalid JSON from LLM: {e}",
-            )
-        except Exception as e:
-            return ExtractionResult(
-                data={},
-                source_url=source_url,
-                extraction_prompt=prompt,
-                success=False,
-                error=str(e),
-            )
+        return await self._run(self._build_freeform_prompt(text, description), source_url)
 
 
 class MockExtractorLLM:

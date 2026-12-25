@@ -10,7 +10,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
-from mcp_toolkit.framework.caching import _REDIS_TRANSIENT
+from mcp_toolkit.framework.caching import _REDIS_TRANSIENT, _connect_redis
 
 logger = logging.getLogger(__name__)
 
@@ -191,25 +191,12 @@ class RedisSlidingWindow:
     async def _get_client(self) -> Any | None:
         if self._client is not None:
             return self._client
-        try:
-            import redis.asyncio as aioredis
-
-            client = aioredis.from_url(self._redis_url, decode_responses=True)
-            await client.ping()  # redis.asyncio stub types ping() as sync
+        client = await _connect_redis(
+            self._redis_url, self._fallback_to_memory, "per-process limits", logger
+        )
+        if client is not None:
             self._client = client
-            return self._client
-        except _REDIS_TRANSIENT as exc:
-            if self._fallback_to_memory:
-                logger.warning("Redis unavailable (%s); falling back to per-process limits.", exc)
-                return None
-            raise
-        except Exception as exc:
-            if self._fallback_to_memory:
-                logger.warning(
-                    "Redis connection error (%s); falling back to per-process limits.", exc
-                )
-                return None
-            raise
+        return client
 
     async def record(self, key: str, limit: int, window_seconds: int) -> bool:
         """Record one call and return whether it is within the limit."""
