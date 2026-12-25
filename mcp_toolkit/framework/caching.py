@@ -123,6 +123,24 @@ _REDIS_TRANSIENT = (ConnectionError, TimeoutError, OSError)
 _REDIS_PREFIX = "mcp:cache:"
 
 
+async def _connect_redis(
+    redis_url: str, fallback_to_memory: bool, fallback_name: str, log: logging.Logger
+) -> Any | None:
+    """A client that answered a ping, or None when it did not and the caller has a fallback."""
+    try:
+        import redis.asyncio as aioredis
+
+        client = aioredis.from_url(redis_url, decode_responses=True)
+        await client.ping()  # redis.asyncio stub types ping() as sync
+        return client
+    except Exception as exc:
+        if not fallback_to_memory:
+            raise
+        problem = "unavailable" if isinstance(exc, _REDIS_TRANSIENT) else "connection error"
+        log.warning("Redis %s (%s); falling back to %s.", problem, exc, fallback_name)
+        return None
+
+
 class RedisCache(CacheBackend):
     """Redis-backed cache.
 
@@ -151,23 +169,12 @@ class RedisCache(CacheBackend):
     async def _get_client(self) -> Any | None:
         if self._client is not None:
             return self._client
-        try:
-            import redis.asyncio as aioredis
-
-            client = aioredis.from_url(self._redis_url, decode_responses=True)
-            await client.ping()  # redis.asyncio stub types ping() as sync
+        client = await _connect_redis(
+            self._redis_url, self._fallback_to_memory, "in-memory cache", logger
+        )
+        if client is not None:
             self._client = client
-            return self._client
-        except _REDIS_TRANSIENT as exc:
-            if self._fallback_to_memory:
-                logger.warning("Redis unavailable (%s); falling back to in-memory cache.", exc)
-                return None
-            raise
-        except Exception as exc:
-            if self._fallback_to_memory:
-                logger.warning("Redis connection error (%s); falling back to in-memory cache.", exc)
-                return None
-            raise
+        return client
 
     async def get(self, key: str) -> Any | None:
         client = await self._get_client()

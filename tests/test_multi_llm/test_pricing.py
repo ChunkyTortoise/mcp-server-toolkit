@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from mcp_toolkit.servers.multi_llm.pricing import PRICING, estimate_cost
 
 

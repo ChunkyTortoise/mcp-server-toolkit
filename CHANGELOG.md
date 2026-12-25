@@ -41,6 +41,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Changed
 
+- `query_cheap` and `query_best` log a warning with the provider's name and the exception type when a provider fails and the next one is tried. Before, the failure left no log line. The exception message is left out because it can hold an API key.
 - Dependency minimums: PyJWT 2.15.1, `opentelemetry-exporter-otlp-proto-http` 1.45.2, and for development pytest-asyncio 1.5.0 and ruff 0.17.7. The `auth` extra now asks for `PyJWT[crypto]`. It named an extra that PyJWT does not have, so `cryptography`, needed for RS256, was installed only because `mcp` requires it.
 - `cached_tool` accepts JSON values, tuples, pydantic models, enums, bytes, dates, datetimes, decimals and UUIDs as cacheable arguments. A call with any other type, such as `SecretStr`, a set or a dataclass, runs uncached and logs one warning per tool; `cache_key()` raises `ValueError` for it. Keys for plain JSON arguments are unchanged. For a model, `cache_key()` needs the same fields the call sent, because a field left out and a field sent with its default are different arguments.
 - `database_query` tools report failures as `ToolError` (`isError`) with fixed messages; SQL text, driver messages and credentials are not returned or logged (logs carry the exception class only). Every tool has a title and `readOnlyHint`.
@@ -120,17 +121,17 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Added
 
-**Auth (W2):** `JWTAuth` (HS256/RS256/JWKS, audience+issuer verify, scope-based RBAC), `requires_scope` decorator, audit log sink.
+**Auth:** `JWTAuth` (HS256/RS256/JWKS, audience+issuer verify, scope-based RBAC), `requires_scope` decorator, audit log sink.
 
-**Telemetry (W1):** Full OTel rewrite, real spans via `BatchSpanProcessor`, OTLP HTTP exporter, env-var config (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`). Fixed hardcoded `0.1ms` cache-hit duration.
+**Telemetry:** Full OTel rewrite, real spans via `BatchSpanProcessor`, OTLP HTTP exporter, env-var config (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`). Fixed hardcoded `0.1ms` cache-hit duration.
 
-**Cost Attribution (W3):** `CostTracker` reads token counts from Anthropic/OpenAI/Gemini/xAI responses; `mcp_toolkit/pricing/2026.json` price table.
+**Cost Attribution:** `CostTracker` reads token counts from Anthropic/OpenAI/Gemini/xAI responses; `mcp_toolkit/pricing/2026.json` price table.
 
-**A2A Bridge (W4):** `stream_task()` SSE generator (`submitted → working → completed`); `handle_task(webhook_url=…)` push notifications; agent card `pushNotifications: true` flag.
+**A2A Bridge:** `stream_task()` SSE generator (`submitted → working → completed`); `handle_task(webhook_url=…)` push notifications; agent card `pushNotifications: true` flag.
 
-**Production Backends (W5):** `SMTPEmailClient` (stdlib), `GmailEmailClient` (`[gmail]`), `GoogleCalendarProvider` (`[gcal]`), `PostgresClient` with sqlglot read-only enforcement + pgvector `vector_search()` (`[database]`).
+**Production Backends:** `SMTPEmailClient` (stdlib), `GmailEmailClient` (`[gmail]`), `GoogleCalendarProvider` (`[gcal]`), `PostgresClient` with sqlglot read-only enforcement + pgvector `vector_search()` (`[database]`).
 
-**Evals + Safety (W3):** 10-task quality eval suite (LLM-as-judge, nightly CI), 30-case adversarial corpus, Five Gates test suite (`tests/gates/`).
+**Evals + Safety:** 10-task quality eval suite (LLM-as-judge, nightly CI), 30-case adversarial corpus, Five Gates test suite (`tests/gates/`).
 
 **Examples:** `a2a_bridge/`, `agentic_rag/`, `claude_desktop_app/`, `multi_agent_research/`, `observability/`.
 

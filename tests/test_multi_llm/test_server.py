@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -223,9 +223,9 @@ class TestQueryCheapErrorsNotCached:
 
 class TestOutageIsReported:
     @pytest.mark.parametrize("tool", ["query_cheap", "query_best"])
-    async def test_outage_is_an_error_result_and_a_failed_span(self, client, tool):
+    async def test_outage_is_an_error_result_and_a_failed_span(self, client, caplog, tool):
         failing = MockProvider(ProviderName.GEMINI)
-        failing.query = AsyncMock(side_effect=Exception("sk-sentinel leaked by driver"))
+        failing.query = AsyncMock(side_effect=RuntimeError("sk-sentinel leaked by driver"))
         configure(providers={ProviderName.GEMINI: failing})
         multi_llm_mcp.telemetry.clear_spans()
         result = await client.call_tool_result(tool, {"prompt": f"outage {tool}"})
@@ -233,6 +233,9 @@ class TestOutageIsReported:
         assert "sk-sentinel" not in result.content[0].text
         spans = [s for s in multi_llm_mcp.telemetry.spans if s.name == f"tool.{tool}"]
         assert [s.attributes["tool.success"] for s in spans] == [False]
+        skipped = [r.getMessage() for r in caplog.records if "skipped" in r.getMessage()]
+        assert skipped == ["Provider gemini skipped: RuntimeError"]
+        assert "sk-sentinel" not in caplog.text
 
 
 class TestQueryBest:
@@ -288,7 +291,7 @@ class TestToolListing:
 
 
 # ---------------------------------------------------------------------------
-# Wave 1: Exception path + format + enum
+# Exception path + format + enum
 # ---------------------------------------------------------------------------
 
 class TestQueryModelExceptionPath:
@@ -354,7 +357,7 @@ class TestProviderNameEnum:
 
 
 # ---------------------------------------------------------------------------
-# Wave 2: Input validation + gather timeout
+# Input validation + gather timeout
 # ---------------------------------------------------------------------------
 
 class TestInputValidation:
@@ -423,7 +426,7 @@ class TestGatherTimeout:
 
 
 # ---------------------------------------------------------------------------
-# Wave 3: list_providers + telemetry
+# list_providers + telemetry
 # ---------------------------------------------------------------------------
 
 class TestListProviders:

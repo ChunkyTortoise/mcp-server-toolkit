@@ -94,7 +94,7 @@ async def test_empty_required_scope_still_requires_a_valid_token():
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "open owner decision (TODO(Cayman) in JWTAuth.authenticate): a signed token with no "
+        "open decision in JWTAuth.authenticate: a signed token with no "
         "sub, client_id or azp is accepted with client_id=None, while the HTTP gateway "
         "verifier refuses it"
     ),

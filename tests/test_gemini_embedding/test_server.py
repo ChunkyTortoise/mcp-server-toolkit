@@ -148,8 +148,6 @@ class TestEmbeddingClientAwait:
         """Verify embed() is a proper async function that returns a list, not a coroutine."""
         from unittest.mock import AsyncMock, MagicMock, patch
 
-        import httpx
-
         from examples.servers.gemini_embedding.embedding_client import GeminiEmbeddingClient
 
         client = GeminiEmbeddingClient(api_key="test-key")

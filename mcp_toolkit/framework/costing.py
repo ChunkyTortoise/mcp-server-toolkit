@@ -1,17 +1,17 @@
 """Per-call LLM cost attribution for MCP tool calls.
 
-CostTracker reads token usage from provider API responses, looks up the
-per-model price from mcp_toolkit/pricing/2026.json, and emits ``tool.cost_usd``
-as an OTel span attribute.
+CostTracker reads token usage from provider API responses and looks up the
+per-model price from mcp_toolkit/pricing/2026.json. It does not add the cost to
+OTel spans.
 
 Usage::
 
     tracker = CostTracker()
     cost = tracker.record_usage("openai", "gpt-5.5", input_tokens=512, output_tokens=128)
-    # cost -> 0.000_002_048 USD
+    # cost -> 0.002048 USD
 
     summary = tracker.summary()
-    # {'total_cost_usd': 0.002, 'by_model': {...}, 'total_calls': 5}
+    # {'total_cost_usd': 0.002048, 'total_calls': 1, 'by_model': {...}, ...}
 """
 
 from __future__ import annotations

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -15,6 +16,8 @@ from mcp_toolkit.servers.multi_llm.providers import (
     OpenAICompatibleProvider,
 )
 from mcp_toolkit.servers.multi_llm.router import BEST_PRIORITY, CHEAP_PRIORITY
+
+logger = logging.getLogger(__name__)
 
 mcp = EnhancedMCP("multi-llm")
 
@@ -152,6 +155,25 @@ async def get_second_opinion(prompt: str, context: str = "") -> str:
     return f"## Second Opinion: {prompt[:80]}\n\n" + "\n\n---\n\n".join(results)
 
 
+async def _first_answer(priority: list[tuple[ProviderName, str]], prompt: str) -> str | None:
+    """The answer of the first provider that gives one, or None."""
+    for pn, model in priority:
+        p = _providers.get(pn)
+        if p is None or p.circuit_breaker.is_open():
+            continue
+        try:
+            async with mcp.telemetry.span(
+                f"provider.{pn.value}",
+                attributes={"model": model, "provider": pn.value},
+            ):
+                resp = await p.query(prompt=prompt, model=model)
+            return _format_response(resp)
+        except Exception as exc:
+            # Type only: the message can hold an API key.
+            logger.warning("Provider %s skipped: %s", pn.value, type(exc).__name__)
+    return None
+
+
 @mcp.cached_tool(ttl=300)
 async def query_cheap(prompt: str) -> str:
     """Route to cheapest available model (Gemini 2.0 Flash-Lite > GPT-4.1-nano > Grok-4.1 Fast).
@@ -165,19 +187,10 @@ async def query_cheap(prompt: str) -> str:
     Args:
         prompt: The prompt to send to the cheapest available model.
     """
-    for pn, model in CHEAP_PRIORITY:
-        p = _providers.get(pn)
-        if p is not None and not p.circuit_breaker.is_open():
-            try:
-                async with mcp.telemetry.span(
-                    f"provider.{pn.value}",
-                    attributes={"model": model, "provider": pn.value},
-                ):
-                    resp = await p.query(prompt=prompt, model=model)
-                return _format_response(resp)
-            except Exception:
-                continue
-    raise ToolError("No cheap providers available.")
+    answer = await _first_answer(CHEAP_PRIORITY, prompt)
+    if answer is None:
+        raise ToolError("No cheap providers available.")
+    return answer
 
 
 @mcp.rate_limited_tool(max_calls=15, window_seconds=60)
@@ -193,19 +206,10 @@ async def query_best(prompt: str) -> str:
     Args:
         prompt: The prompt to send to the best available model.
     """
-    for pn, model in BEST_PRIORITY:
-        p = _providers.get(pn)
-        if p is not None and not p.circuit_breaker.is_open():
-            try:
-                async with mcp.telemetry.span(
-                    f"provider.{pn.value}",
-                    attributes={"model": model, "provider": pn.value},
-                ):
-                    resp = await p.query(prompt=prompt, model=model)
-                return _format_response(resp)
-            except Exception:
-                continue
-    raise ToolError("No premium providers available.")
+    answer = await _first_answer(BEST_PRIORITY, prompt)
+    if answer is None:
+        raise ToolError("No premium providers available.")
+    return answer
 
 
 @mcp.tool()

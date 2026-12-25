@@ -11,7 +11,6 @@ Thresholds (deliberately generous to avoid CI flakiness on slow runners):
 
 from __future__ import annotations
 
-import asyncio
 import statistics
 import time
 

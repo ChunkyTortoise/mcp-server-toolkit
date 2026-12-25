@@ -116,7 +116,7 @@ select = ["E", "F", "I"]
 ignore = ["E741", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["E", "F401", "F841"]
+"tests/**" = ["E", "F841"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["mcp_toolkit"]

@@ -16,7 +16,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_toolkit.framework.auth import JWTAuth, requires_scope
-from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache
+from mcp_toolkit.framework.caching import CacheLayer
 
 CORPUS_PATH = Path(__file__).parent.parent / "adversarial" / "injection_corpus.jsonl"
 
