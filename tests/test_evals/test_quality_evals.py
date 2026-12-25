@@ -6,8 +6,6 @@ EVAL_JUDGE=1 (nightly workflow only).
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from evals.quality.tasks import TASKS

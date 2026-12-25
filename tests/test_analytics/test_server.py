@@ -32,12 +32,14 @@ class TestQueryMetrics:
         )
         assert "response_time" in result
         assert "avg" in result
+        assert result == "**response_time** (avg): 213.64"
 
     async def test_query_sum(self, client):
         result = await client.call_tool(
             "query_metrics", {"metric": "response_time", "aggregation": "sum"}
         )
         assert "sum" in result
+        assert result == "**response_time** (sum): 2350.00"
 
     async def test_query_raw(self, client):
         result = await client.call_tool(
@@ -48,6 +50,7 @@ class TestQueryMetrics:
     async def test_query_no_data(self, client):
         result = await client.call_tool("query_metrics", {"metric": "nonexistent"})
         assert "nonexistent" in result or "No data" in result or "0.00" in result
+        assert result == "**nonexistent** (avg): 0.00"
 
 
 class TestDetectAnomalies:
@@ -55,6 +58,7 @@ class TestDetectAnomalies:
         result = await client.call_tool("detect_anomalies", {"metric": "response_time"})
         assert "anomal" in result.lower()
         assert "900" in result
+        assert result.startswith("**1 anomalies detected")
 
     async def test_no_anomalies_in_clean_data(self, client):
         result = await client.call_tool("detect_anomalies", {"metric": "error_rate"})
@@ -92,6 +96,7 @@ class TestMetricsStore:
     def test_aggregate_avg(self, store):
         avg = store.aggregate("response_time", "avg")
         assert avg > 0
+        assert avg == pytest.approx(2350 / 11)
 
     def test_aggregate_count(self, store):
         count = store.aggregate("response_time", "count")
@@ -101,6 +106,7 @@ class TestMetricsStore:
         anomalies = store.detect_anomalies("response_time", z_threshold=2.0)
         assert len(anomalies) >= 1
         assert any(a.value == 900 for a in anomalies)
+        assert [a.value for a in anomalies] == [900]
 
     def test_list_metrics(self, store):
         metrics = store.list_metrics()

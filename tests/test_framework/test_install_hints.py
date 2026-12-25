@@ -8,8 +8,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
-
 from mcp_toolkit.framework.errors import missing_extra
 
 ROOT = Path(__file__).resolve().parents[2]

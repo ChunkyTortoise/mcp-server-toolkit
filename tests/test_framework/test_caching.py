@@ -14,7 +14,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr
 
-from mcp_toolkit.framework.caching import CacheLayer, InMemoryCache, RedisCache
+from mcp_toolkit.framework.caching import CacheLayer, RedisCache
 
 
 class Account(BaseModel):
