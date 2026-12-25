@@ -220,12 +220,16 @@ class TestA2AAdapter:
         assert status.message == "Rows for: SELECT 1"
         assert status.result == {"output": "Rows for: SELECT 1"}
 
+        # SDK versions differ in JSON spacing and in the text for an empty list ("" or "[]").
+        for state, text, result in await _final_events(shapes_adapter, "order"):
+            assert (state, json.loads(text), result) == ("completed", {"id": 42}, {"output": text})
+        for state, text, result in await _final_events(shapes_adapter, "empty_list"):
+            assert (state, text in ("", "[]"), result) == ("completed", True, {"output": text})
+
         expected = {
-            "order": '{\n  "id": 42\n}',
             "names": "ada\ngrace",
             "text_around_image": "before\nafter",
             "image_only": "",
-            "empty_list": "",
             "nothing": "",
             "embedded_text": "from a file",
             "structured_only": '{"city": "Zürich"}',
