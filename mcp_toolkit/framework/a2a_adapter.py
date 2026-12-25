@@ -20,7 +20,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import InputRequiredResult, TextContent
+from mcp.types import (
+    CallToolResult,
+    EmbeddedResource,
+    InputRequiredResult,
+    TextContent,
+    TextResourceContents,
+)
 
 from mcp_toolkit.framework.net_safety import validate_global_url
 
@@ -86,6 +92,23 @@ class A2ATaskStatus:
     def to_sse(self) -> str:
         """Format as a Server-Sent Event string."""
         return f"data: {json.dumps(self.to_dict())}\n\n"
+
+
+def _result_text(result: CallToolResult) -> str:
+    """Text blocks and embedded text files joined by newlines, else structured content as JSON."""
+    texts = []
+    for block in result.content:
+        if isinstance(block, TextContent):
+            texts.append(block.text)
+        elif isinstance(block, EmbeddedResource) and isinstance(
+            block.resource, TextResourceContents
+        ):
+            texts.append(block.resource.text)
+    # The SDK wraps a returned None or empty list like this; neither holds anything to pass on.
+    wrapped_empty = result.structured_content in ({"result": None}, {"result": []})
+    if not texts and result.structured_content and not wrapped_empty:
+        return json.dumps(result.structured_content, ensure_ascii=False)
+    return "\n".join(texts)
 
 
 class A2AAdapter:
@@ -228,9 +251,9 @@ class A2AAdapter:
         yield final
 
     async def _invoke_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
-        """Call the MCP tool and return its text blocks, joined by newlines.
+        """Call the MCP tool and return its result as text.
 
-        Content that is not text is left out, so a tool that returns only an image gives "".
+        Images, audio and links are left out, so a tool that returns only an image gives "".
         Raises ``ToolError`` when the tool reports an error or asks for more input.
         """
         result = await self._server.call_tool(tool_name, arguments)
@@ -238,7 +261,7 @@ class A2AAdapter:
             raise ToolError(
                 f"Tool {tool_name} asked for more input, which this adapter cannot relay"
             )
-        text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+        text = _result_text(result)
         if result.is_error:
             raise ToolError(text or f"Tool {tool_name} failed without an error message")
         return text

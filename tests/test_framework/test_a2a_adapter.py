@@ -8,7 +8,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
-from mcp.types import CallToolResult, ImageContent, InputRequiredResult, TextContent
+from mcp.types import (
+    CallToolResult,
+    EmbeddedResource,
+    ImageContent,
+    InputRequiredResult,
+    TextContent,
+    TextResourceContents,
+)
 
 from mcp_toolkit import EnhancedMCP
 from mcp_toolkit.framework.a2a_adapter import (
@@ -83,6 +90,19 @@ def shapes_adapter():
     @mcp.tool()
     async def nothing() -> None:
         return None
+
+    @mcp.tool()
+    async def embedded_text() -> EmbeddedResource:
+        contents = TextResourceContents(uri="file:///note.txt", text="from a file")
+        return EmbeddedResource(type="resource", resource=contents)
+
+    @mcp.tool()
+    async def structured_only() -> CallToolResult:
+        return CallToolResult(content=[], structured_content={"city": "Zürich"})
+
+    @mcp.tool()
+    async def refused_with_structured_only() -> CallToolResult:
+        return CallToolResult(content=[], structured_content={"code": "E42"}, is_error=True)
 
     @mcp.tool()
     async def refused() -> CallToolResult:
@@ -207,6 +227,8 @@ class TestA2AAdapter:
             "image_only": "",
             "empty_list": "",
             "nothing": "",
+            "embedded_text": "from a file",
+            "structured_only": '{"city": "Zürich"}',
         }
         actual = {tool: await _final_events(shapes_adapter, tool) for tool in expected}
         assert actual == {
@@ -221,6 +243,7 @@ class TestA2AAdapter:
 
         expected = {
             "refused": "no such order\ntry 42",
+            "refused_with_structured_only": '{"code": "E42"}',
             "refused_without_text": "Tool refused_without_text failed without an error message",
             "needs_input": "Tool needs_input asked for more input, which this adapter cannot relay",
         }
