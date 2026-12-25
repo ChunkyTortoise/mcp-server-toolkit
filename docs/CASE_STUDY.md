@@ -61,10 +61,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 python seed_traces.py
 # Open http://localhost:16686 and filter by service mcp-toolkit-demo
 ```
 
-The [trace screenshot](../assets/jaeger-trace-demo.png) and
-[HTML illustration](../assets/jaeger-trace-preview.html) are static artifacts.
 A [Render blueprint](../examples/observability/render.yaml) is committed;
-this walkthrough does not establish a deployed dashboard — the
+this walkthrough does not establish a deployed dashboard. The
 [`verify_otlp.py`](../examples/observability/verify_otlp.py) check is the
 pending proof against a hosted backend.
 
