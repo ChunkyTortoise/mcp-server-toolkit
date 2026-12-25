@@ -403,14 +403,14 @@ claims:
     scope: Directory count; each server also has a console script in pyproject.toml. Four more run from examples/servers and are not in the package.
   - id: adr-count
     statement: Architecture decision records in the repository.
-    value: "10"
-    match: ["10"]
+    value: "11"
+    match: ["11"]
     artifact: docs/adr/
     command: "ls docs/adr/ADR-*.md | wc -l"
-    expect: "10"
-    date: "2026-12-23"
+    expect: "11"
+    date: "2026-12-24"
     status: verified
-    scope: ADR-0010 (core and examples, proposed) is the newest.
+    scope: ADR-0011 (Python 3.11.5 floor) is the newest.
   - id: five-gates
     statement: Gate test suites.
     value: "5"
