@@ -305,7 +305,7 @@ class EnhancedMCP(MCPServer):
                         await self._spend_call(tool_name, caller, max_calls, window_seconds)
                     return _recorded(await run_tool(func, args, kwargs))
 
-            wrapper.__wrapped__ = func  # type: ignore[attr-defined]
+            wrapper.__wrapped__ = func
             return self._register_tool(func, wrapper, tool_kwargs)
 
         return decorator
@@ -357,7 +357,7 @@ class EnhancedMCP(MCPServer):
                         )
                     return _recorded(await run_tool(func, args, kwargs))
 
-            wrapper.__wrapped__ = func  # type: ignore[attr-defined]
+            wrapper.__wrapped__ = func
             return self._register_tool(func, wrapper, tool_kwargs)
 
         return decorator
