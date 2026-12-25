@@ -19,7 +19,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from mcp.types import TextContent
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import InputRequiredResult, TextContent
 
 from mcp_toolkit.framework.net_safety import validate_global_url
 
@@ -246,16 +247,20 @@ class A2AAdapter:
     # ------------------------------------------------------------------
 
     async def _invoke_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
-        """Call the MCP tool and return its text output."""
+        """Call the MCP tool and return its text blocks, joined by newlines.
+
+        Content that is not text is left out, so a tool that returns only an image gives "".
+        Raises ``ToolError`` when the tool reports an error or asks for more input.
+        """
         result = await self._server.call_tool(tool_name, arguments)
-        content = result
-        if isinstance(result, tuple) and len(result) >= 1:
-            content = result[0]
-        if isinstance(content, list) and content and isinstance(content[0], TextContent):
-            return content[0].text
-        if isinstance(content, str):
-            return content
-        return str(content)
+        if isinstance(result, InputRequiredResult):
+            raise ToolError(
+                f"Tool {tool_name} asked for more input, which this adapter cannot relay"
+            )
+        text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+        if result.is_error:
+            raise ToolError(text or f"Tool {tool_name} failed without an error message")
+        return text
 
     async def _notify(self, status: A2ATaskStatus, webhook_url: str) -> None:
         """POST status update to webhook_url if provided. Fire-and-forget on error."""

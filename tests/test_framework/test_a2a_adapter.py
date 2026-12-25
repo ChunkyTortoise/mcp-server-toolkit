@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from mcp.types import CallToolResult, ImageContent, InputRequiredResult, TextContent
 
+from mcp_toolkit import EnhancedMCP
 from mcp_toolkit.framework.a2a_adapter import (
     A2AAdapter,
     A2AAgentCard,
@@ -17,22 +19,99 @@ from mcp_toolkit.framework.a2a_adapter import (
 
 
 @pytest.fixture
-def mock_server():
-    server = MagicMock()
-    server.name = "test-server"
-    server.list_tools = AsyncMock(
-        return_value=[
-            MagicMock(name="query_db", description="Query the database"),
-            MagicMock(name="send_email", description="Send an email"),
-        ]
-    )
-    server.call_tool = AsyncMock(return_value="Tool result text")
-    return server
+def server():
+    mcp = EnhancedMCP("test-server")
+
+    @mcp.tool()
+    async def query_db(sql: str = "") -> str:
+        """Query the database"""
+        return f"Rows for: {sql}"
+
+    @mcp.tool()
+    async def send_email() -> str:
+        """Send an email"""
+        return "Sent"
+
+    return mcp
 
 
 @pytest.fixture
-def adapter(mock_server):
-    return A2AAdapter(mock_server, base_url="https://test.example.com", description="Test server")
+def adapter(server):
+    return A2AAdapter(server, base_url="https://test.example.com", description="Test server")
+
+
+@pytest.fixture
+def raising_adapter():
+    server = MagicMock()
+    server.name = "raising-server"
+    server.call_tool = AsyncMock(side_effect=RuntimeError("Connection failed"))
+    return A2AAdapter(server)
+
+
+IMAGE = ImageContent(type="image", data="aGk=", mime_type="image/png")
+
+
+def _text(text: str) -> TextContent:
+    return TextContent(type="text", text=text)
+
+
+@pytest.fixture
+def shapes_adapter():
+    """One tool for each kind of result ``call_tool`` can return."""
+    mcp = EnhancedMCP("shapes-server")
+
+    @mcp.tool()
+    async def order() -> dict[str, int]:
+        return {"id": 42}
+
+    @mcp.tool()
+    async def names() -> list[str]:
+        return ["ada", "grace"]
+
+    @mcp.tool()
+    async def text_around_image() -> list:
+        return [_text("before"), IMAGE, _text("after")]
+
+    @mcp.tool()
+    async def image_only() -> ImageContent:
+        return IMAGE
+
+    @mcp.tool()
+    async def empty_list() -> list[str]:
+        return []
+
+    @mcp.tool()
+    async def nothing() -> None:
+        return None
+
+    @mcp.tool()
+    async def refused() -> CallToolResult:
+        return CallToolResult(content=[_text("no such order"), _text("try 42")], is_error=True)
+
+    @mcp.tool()
+    async def refused_without_text() -> CallToolResult:
+        return CallToolResult(content=[IMAGE], is_error=True)
+
+    @mcp.tool()
+    async def needs_input() -> InputRequiredResult:
+        return InputRequiredResult(request_state="step-1")
+
+    return A2AAdapter(mcp)
+
+
+async def _final_events(adapter: A2AAdapter, tool: str) -> list[tuple]:
+    """State, message and result of one tool, through handle_task and through stream_task."""
+    handled = (await adapter.handle_task("t-handle", tool, {})).to_dict()
+    chunks = [chunk async for chunk in adapter.stream_task("t-stream", tool, {})]
+    streamed = json.loads(chunks[-2][len("data:"):])
+    return [
+        (
+            event["status"]["state"],
+            event["status"].get("message", {}).get("parts", [{}])[0].get("text", ""),
+            event.get("result"),
+        )
+        for event in (handled, streamed)
+    ]
 
 
 class TestA2AAgentCard:
@@ -101,10 +180,11 @@ class TestA2ATaskStatus:
 
 class TestA2AAdapter:
     @pytest.mark.asyncio
-    async def test_build_agent_card(self, adapter, mock_server):
+    async def test_build_agent_card(self, adapter):
         card = await adapter.build_agent_card()
         assert card.name == "test-server"
         assert len(card.skills) == 2
+        assert [skill["id"] for skill in card.skills] == ["query_db", "send_email"]
 
     @pytest.mark.asyncio
     async def test_get_agent_card_dict(self, adapter):
@@ -113,25 +193,45 @@ class TestA2AAdapter:
         assert "capabilities" in d
 
     @pytest.mark.asyncio
-    async def test_handle_task_success(self, adapter, mock_server):
-        mock_server.call_tool.return_value = "Result text"
+    async def test_handle_task_success(self, adapter, shapes_adapter):
         status = await adapter.handle_task("task-1", "query_db", {"sql": "SELECT 1"})
         assert status.status == "completed"
         assert status.task_id == "task-1"
-        mock_server.call_tool.assert_called_once_with("query_db", {"sql": "SELECT 1"})
+        assert status.message == "Rows for: SELECT 1"
+        assert status.result == {"output": "Rows for: SELECT 1"}
+
+        expected = {
+            "order": '{\n  "id": 42\n}',
+            "names": "ada\ngrace",
+            "text_around_image": "before\nafter",
+            "image_only": "",
+            "empty_list": "",
+            "nothing": "",
+        }
+        actual = {tool: await _final_events(shapes_adapter, tool) for tool in expected}
+        assert actual == {
+            tool: [("completed", text, {"output": text})] * 2 for tool, text in expected.items()
+        }
 
     @pytest.mark.asyncio
-    async def test_handle_task_failure(self, adapter, mock_server):
-        mock_server.call_tool.side_effect = RuntimeError("Connection failed")
-        status = await adapter.handle_task("task-2", "bad_tool", {})
+    async def test_handle_task_failure(self, raising_adapter, shapes_adapter):
+        status = await raising_adapter.handle_task("task-2", "bad_tool", {})
         assert status.status == "failed"
         assert "Connection failed" in status.message
+
+        expected = {
+            "refused": "no such order\ntry 42",
+            "refused_without_text": "Tool refused_without_text failed without an error message",
+            "needs_input": "Tool needs_input asked for more input, which this adapter cannot relay",
+        }
+        actual = {tool: await _final_events(shapes_adapter, tool) for tool in expected}
+        assert actual == {tool: [("failed", text, None)] * 2 for tool, text in expected.items()}
 
     def test_get_task_status(self, adapter):
         assert adapter.get_task_status("nonexistent") is None
 
     @pytest.mark.asyncio
-    async def test_get_task_status_after_handle(self, adapter, mock_server):
+    async def test_get_task_status_after_handle(self, adapter):
         await adapter.handle_task("task-1", "query_db", {})
         status = adapter.get_task_status("task-1")
         assert status is not None
@@ -141,7 +241,7 @@ class TestA2AAdapter:
         assert adapter.list_tasks() == []
 
     @pytest.mark.asyncio
-    async def test_list_tasks_after_handling(self, adapter, mock_server):
+    async def test_list_tasks_after_handling(self, adapter):
         await adapter.handle_task("t1", "query_db", {})
         await adapter.handle_task("t2", "send_email", {})
         tasks = adapter.list_tasks()
@@ -160,16 +260,14 @@ class TestA2AAdapter:
 
 class TestA2AAdapterStreaming:
     @pytest.fixture
-    def mock_server(self):
-        server = MagicMock()
-        server.name = "stream-server"
-        server.list_tools = AsyncMock(return_value=[])
-        server.call_tool = AsyncMock(return_value="streamed result")
-        return server
+    def adapter(self):
+        mcp = EnhancedMCP("stream-server")
 
-    @pytest.fixture
-    def adapter(self, mock_server):
-        return A2AAdapter(mock_server, base_url="https://stream.example.com")
+        @mcp.tool()
+        async def echo(message: str = "") -> str:
+            return f"Echo: {message}"
+
+        return A2AAdapter(mcp, base_url="https://stream.example.com")
 
     @pytest.mark.asyncio
     async def test_stream_task_yields_submitted_working_completed(self, adapter):
@@ -184,6 +282,8 @@ class TestA2AAdapterStreaming:
                 states.append(payload["status"]["state"])
 
         assert states == ["submitted", "working", "completed"]
+        assert payload["status"]["message"]["parts"] == [{"text": "Echo: hi"}]
+        assert payload["result"] == {"output": "Echo: hi"}
 
     @pytest.mark.asyncio
     async def test_stream_task_ends_with_done(self, adapter):
@@ -193,10 +293,9 @@ class TestA2AAdapterStreaming:
         assert events[-1] == "data: [DONE]\n\n"
 
     @pytest.mark.asyncio
-    async def test_stream_task_failed_on_exception(self, adapter, mock_server):
-        mock_server.call_tool.side_effect = RuntimeError("oops")
+    async def test_stream_task_failed_on_exception(self, raising_adapter):
         events = []
-        async for chunk in adapter.stream_task("t1", "echo", {}):
+        async for chunk in raising_adapter.stream_task("t1", "echo", {}):
             events.append(chunk)
 
         states = [
@@ -226,16 +325,14 @@ def _stub_public_dns(monkeypatch) -> None:
 
 class TestA2AAdapterWebhook:
     @pytest.fixture
-    def mock_server(self):
-        server = MagicMock()
-        server.name = "webhook-server"
-        server.list_tools = AsyncMock(return_value=[])
-        server.call_tool = AsyncMock(return_value="ok")
-        return server
+    def adapter(self):
+        mcp = EnhancedMCP("webhook-server")
 
-    @pytest.fixture
-    def adapter(self, mock_server):
-        return A2AAdapter(mock_server)
+        @mcp.tool()
+        async def tool() -> str:
+            return "ok"
+
+        return A2AAdapter(mcp)
 
     @pytest.mark.asyncio
     async def test_webhook_posted_on_each_state(self, adapter, monkeypatch):
