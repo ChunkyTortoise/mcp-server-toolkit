@@ -18,6 +18,7 @@ One ADR each.
 | [ADR-0008](adr/ADR-0008-transport-auth.md) | Hosted servers verify the bearer at the HTTP transport ([try it](DEPLOYMENT.md#try-the-gateway-locally)) | No mTLS or network-trust mode; TLS termination is the deployer's job |
 | [ADR-0009](adr/ADR-0009-guarded-tool.md) (proposed) | `guarded_tool` fixes the order: identity, scope, rate limit, then the tool | Less flexible than composable middleware; the allowance is per process unless the limiter uses Redis |
 | [ADR-0010](adr/ADR-0010-core-and-examples.md) (proposed) | Servers that start on mock data live in `examples/`, not in the package | Breaks imports of four servers |
+| [ADR-0011](adr/ADR-0011-python-3-11-5-floor.md) | Python 3.11.5 is the minimum, so the patched soupsieve can be installed | Drops Python 3.10 and 3.11.0 to 3.11.4 |
 
 ## Failures found and kept visible
 

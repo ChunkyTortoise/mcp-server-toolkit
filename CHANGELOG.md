@@ -68,6 +68,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Security
 
+- `examples/claude_desktop_app/setup.sh` writes `claude_desktop_config.json` readable by its owner only (mode 0600), both when it creates the file and when it merges into an existing one, because the config can hold API keys. A merge tightens a config that other users could read.
 - `database_query`: a Unicode-escaped identifier (`U&"..."`) is refused. sqlglot kept the escapes while Postgres decoded them, so a denied function such as `pg_terminate_backend` passed the validator. The read-only role still blocked writes and ungranted tables, but the role could end its own other sessions. A live Postgres test covers it. Tested on sqlglot 30.24, 30.31 and 30.40, because newer versions decode these names themselves.
 - `database_query`: a denied function called in dot notation, `(value).function`, is refused. Postgres runs it as a normal call and the function check did not see it, so a caller could reach functions such as `pg_terminate_backend` within the limits of its database role. Writes stayed blocked by the statement check and the read-only transaction.
 - `database_query`: `EXPLAIN` options must be plain words, so a quoted or escaped `ANALYZE` is refused. The function list now also covers index maintenance, snapshot export, server configuration files and functions added in Postgres 17 and 18.
