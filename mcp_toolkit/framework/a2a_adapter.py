@@ -163,35 +163,11 @@ class A2AAdapter:
         Yields ``data: {...}\\n\\n`` strings suitable for an HTTP SSE response.
         State sequence: submitted → working → completed | failed
         """
-        submitted = A2ATaskStatus(task_id=task_id, status="submitted")
-        self._tasks[task_id] = submitted
-        yield submitted.to_sse()
-
-        working = A2ATaskStatus(task_id=task_id, status="working", message="Executing tool…")
-        self._tasks[task_id] = working
-        yield working.to_sse()
-
-        # Yield control so consumers receive the "working" event before the tool runs.
-        await asyncio.sleep(0)
-
-        try:
-            result_text = await self._invoke_tool(tool_name, arguments)
-            final = A2ATaskStatus(
-                task_id=task_id,
-                status="completed",
-                message=result_text,
-                result={"output": result_text},
-            )
-        except Exception as exc:
-            logger.exception("A2A task %s failed: %s", task_id, exc)
-            final = A2ATaskStatus(
-                task_id=task_id,
-                status="failed",
-                message=str(exc),
-            )
-
-        self._tasks[task_id] = final
-        yield final.to_sse()
+        async for status in self._run_task(task_id, tool_name, arguments):
+            yield status.to_sse()
+            if status.status == "working":
+                # Yield control so consumers receive the "working" event before the tool runs.
+                await asyncio.sleep(0)
         yield "data: [DONE]\n\n"
 
     async def handle_task(
@@ -206,32 +182,10 @@ class A2AAdapter:
         If ``webhook_url`` is provided, POSTs each status update to it.
         Returns the final ``A2ATaskStatus``.
         """
-        submitted = A2ATaskStatus(task_id=task_id, status="submitted")
-        self._tasks[task_id] = submitted
-        await self._notify(submitted, webhook_url)
-
-        working = A2ATaskStatus(task_id=task_id, status="working", message="Executing tool…")
-        self._tasks[task_id] = working
-        await self._notify(working, webhook_url)
-
-        try:
-            result_text = await self._invoke_tool(tool_name, arguments)
-            status = A2ATaskStatus(
-                task_id=task_id,
-                status="completed",
-                message=result_text,
-                result={"output": result_text},
-            )
-        except Exception as exc:
-            logger.exception("A2A task %s failed: %s", task_id, exc)
-            status = A2ATaskStatus(
-                task_id=task_id,
-                status="failed",
-                message=str(exc),
-            )
-
-        self._tasks[task_id] = status
-        await self._notify(status, webhook_url)
+        status = None
+        async for status in self._run_task(task_id, tool_name, arguments):
+            await self._notify(status, webhook_url)
+        assert status is not None
         return status
 
     def get_task_status(self, task_id: str) -> A2ATaskStatus | None:
@@ -245,6 +199,33 @@ class A2AAdapter:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    async def _run_task(
+        self, task_id: str, tool_name: str, arguments: dict[str, Any]
+    ) -> AsyncIterator[A2ATaskStatus]:
+        """Run the tool, and record and yield each state of the task."""
+        submitted = A2ATaskStatus(task_id=task_id, status="submitted")
+        self._tasks[task_id] = submitted
+        yield submitted
+
+        working = A2ATaskStatus(task_id=task_id, status="working", message="Executing tool…")
+        self._tasks[task_id] = working
+        yield working
+
+        try:
+            result_text = await self._invoke_tool(tool_name, arguments)
+            final = A2ATaskStatus(
+                task_id=task_id,
+                status="completed",
+                message=result_text,
+                result={"output": result_text},
+            )
+        except Exception as exc:
+            logger.exception("A2A task %s failed: %s", task_id, exc)
+            final = A2ATaskStatus(task_id=task_id, status="failed", message=str(exc))
+
+        self._tasks[task_id] = final
+        yield final
 
     async def _invoke_tool(self, tool_name: str, arguments: dict[str, Any]) -> str:
         """Call the MCP tool and return its text blocks, joined by newlines.
