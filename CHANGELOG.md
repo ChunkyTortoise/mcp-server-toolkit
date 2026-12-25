@@ -119,17 +119,17 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Added
 
-**Auth (W2):** `JWTAuth` (HS256/RS256/JWKS, audience+issuer verify, scope-based RBAC), `requires_scope` decorator, audit log sink.
+**Auth:** `JWTAuth` (HS256/RS256/JWKS, audience+issuer verify, scope-based RBAC), `requires_scope` decorator, audit log sink.
 
-**Telemetry (W1):** Full OTel rewrite, real spans via `BatchSpanProcessor`, OTLP HTTP exporter, env-var config (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`). Fixed hardcoded `0.1ms` cache-hit duration.
+**Telemetry:** Full OTel rewrite, real spans via `BatchSpanProcessor`, OTLP HTTP exporter, env-var config (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`). Fixed hardcoded `0.1ms` cache-hit duration.
 
-**Cost Attribution (W3):** `CostTracker` reads token counts from Anthropic/OpenAI/Gemini/xAI responses; `mcp_toolkit/pricing/2026.json` price table.
+**Cost Attribution:** `CostTracker` reads token counts from Anthropic/OpenAI/Gemini/xAI responses; `mcp_toolkit/pricing/2026.json` price table.
 
-**A2A Bridge (W4):** `stream_task()` SSE generator (`submitted → working → completed`); `handle_task(webhook_url=…)` push notifications; agent card `pushNotifications: true` flag.
+**A2A Bridge:** `stream_task()` SSE generator (`submitted → working → completed`); `handle_task(webhook_url=…)` push notifications; agent card `pushNotifications: true` flag.
 
-**Production Backends (W5):** `SMTPEmailClient` (stdlib), `GmailEmailClient` (`[gmail]`), `GoogleCalendarProvider` (`[gcal]`), `PostgresClient` with sqlglot read-only enforcement + pgvector `vector_search()` (`[database]`).
+**Production Backends:** `SMTPEmailClient` (stdlib), `GmailEmailClient` (`[gmail]`), `GoogleCalendarProvider` (`[gcal]`), `PostgresClient` with sqlglot read-only enforcement + pgvector `vector_search()` (`[database]`).
 
-**Evals + Safety (W3):** 10-task quality eval suite (LLM-as-judge, nightly CI), 30-case adversarial corpus, Five Gates test suite (`tests/gates/`).
+**Evals + Safety:** 10-task quality eval suite (LLM-as-judge, nightly CI), 30-case adversarial corpus, Five Gates test suite (`tests/gates/`).
 
 **Examples:** `a2a_bridge/`, `agentic_rag/`, `claude_desktop_app/`, `multi_agent_research/`, `observability/`.
 

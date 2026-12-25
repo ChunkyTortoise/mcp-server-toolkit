@@ -3,7 +3,7 @@
 Validates that the multi_llm server's routing and circuit-breaker logic
 produces semantically correct behaviour. Uses MCPTestClient (dicts, not objects).
 
-Full LLM-as-judge quality evals live in evals/quality/ (W3).
+Full LLM-as-judge quality evals live in evals/quality/.
 """
 
 from __future__ import annotations

@@ -244,7 +244,7 @@ class TestGeminiProvider:
 
 
 # ---------------------------------------------------------------------------
-# Wave 1: Protocol + Response Parsing
+# Protocol + Response Parsing
 # ---------------------------------------------------------------------------
 
 class TestLLMProviderProtocol:
@@ -377,7 +377,7 @@ class TestGeminiResponseParsing:
 
 
 # ---------------------------------------------------------------------------
-# Wave 2: Connection Pooling + Retry
+# Connection Pooling + Retry
 # ---------------------------------------------------------------------------
 
 class TestConnectionPooling:
@@ -476,7 +476,7 @@ class TestRetryLogic:
 
 
 # ---------------------------------------------------------------------------
-# Wave 3: Router + Main
+# Router + Main
 # ---------------------------------------------------------------------------
 
 class TestRouter:

@@ -261,15 +261,8 @@ class JWTAuth:
             _audit("jwt.rejected", error=error_type)
             return AuthResult(authenticated=False, error=_jwt_error_message(exc))
 
-        # TODO(Cayman): decide whether a signed token with no "sub", "client_id" or "azp"
-        # should be refused here. Today it is accepted with client_id=None, while the
-        # HTTP gateway verifier (framework/http_auth.py) refuses the same token.
-        # Change: after the next line add `if not client_id:` with a "jwt.rejected" audit
-        # line and `return AuthResult(authenticated=False, error="Token missing required claim")`.
-        # Trial run 2026-11-17: no existing test fails and no corpus case changes; the strict
-        # xfail test_token_without_subject_is_refused (tests/test_framework/test_auth_gate_edges.py)
-        # starts passing, so its marker comes off.
-        # Newly refused: client-credentials tokens from an issuer that sets none of the three.
+        # A signed token with no "sub", "client_id" or "azp" is accepted with client_id=None; the
+        # HTTP gateway verifier refuses it. Strict xfail: test_token_without_subject_is_refused.
         client_id = payload.get("sub") or payload.get("client_id") or payload.get("azp")
         scopes = _extract_scopes(payload)
 

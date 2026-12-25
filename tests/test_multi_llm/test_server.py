@@ -291,7 +291,7 @@ class TestToolListing:
 
 
 # ---------------------------------------------------------------------------
-# Wave 1: Exception path + format + enum
+# Exception path + format + enum
 # ---------------------------------------------------------------------------
 
 class TestQueryModelExceptionPath:
@@ -357,7 +357,7 @@ class TestProviderNameEnum:
 
 
 # ---------------------------------------------------------------------------
-# Wave 2: Input validation + gather timeout
+# Input validation + gather timeout
 # ---------------------------------------------------------------------------
 
 class TestInputValidation:
@@ -426,7 +426,7 @@ class TestGatherTimeout:
 
 
 # ---------------------------------------------------------------------------
-# Wave 3: list_providers + telemetry
+# list_providers + telemetry
 # ---------------------------------------------------------------------------
 
 class TestListProviders:
