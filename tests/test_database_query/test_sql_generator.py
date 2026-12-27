@@ -147,6 +147,9 @@ class TestSchemaInspector:
         assert "users" in context
         assert "orders" in context
         assert "Database schema" in context
+        # Only users has an estimate. An unknown count is left out, not shown as 0.
+        assert context.count("Estimated rows") == 1
+        assert ");\n-- Estimated rows: 1000\n\nCREATE TABLE public.orders" in context
 
     async def test_inspect_no_connection_raises(self):
         inspector = SchemaInspector()

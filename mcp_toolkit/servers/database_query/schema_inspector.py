@@ -45,7 +45,7 @@ class TableInfo:
     name: str
     schema: str = "public"
     columns: list[ColumnInfo] = field(default_factory=list)
-    row_count_estimate: int = 0
+    row_count_estimate: int | None = None  # None: not known. inspect() never counts rows.
 
     def to_ddl(self) -> str:
         """Generate a CREATE TABLE DDL string for LLM context."""
@@ -72,7 +72,9 @@ class DatabaseSchema:
         parts = [f"-- Database schema ({len(self.tables)} tables)\n"]
         for table in self.tables:
             parts.append(table.to_ddl())
-            parts.append(f"-- Estimated rows: {table.row_count_estimate}\n")
+            if table.row_count_estimate is not None:
+                parts.append(f"-- Estimated rows: {table.row_count_estimate}")
+            parts.append("")
         return "\n".join(parts)
 
 
