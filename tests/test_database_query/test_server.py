@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import sqlite3
 
 import pytest
 
@@ -224,15 +225,28 @@ class TestRunSql:
 
 
 class TestNaturalLanguageTools:
-    async def test_query_returns_sql_and_results(self, configured_server):
+    async def test_query_returns_sql_and_results(self, configured_server, mock_db):
+        # mock_db returns the same rows for any SQL, so let SQLite work out the answer.
+        users = mock_db._tables["users"]["rows"]
+        sqlite = sqlite3.connect(":memory:")
+        sqlite.row_factory = sqlite3.Row
+        sqlite.execute("CREATE TABLE users (id, name, email, created_at)")
+        sqlite.executemany("INSERT INTO users VALUES (:id, :name, :email, :created_at)", users)
+
+        async def run(sql, max_rows):
+            return [dict(row) for row in sqlite.execute(sql).fetchmany(max_rows)], False
+
+        mock_db.fetch_bounded = run
         result = await configured_server.call_tool(
             "query_database", {"question": "How many users are there?"}
         )
         assert "```sql" in result and "Results" in result
+        assert result.splitlines()[-3:] == ["| count |", "| --- |", f"| {len(users)} |"]
 
     async def test_explain_returns_sql_and_schema(self, configured_server):
         result = await configured_server.call_tool("explain_query", {"question": "How many users?"})
         assert "Generated SQL" in result and "Schema context" in result
+        assert "Estimated rows" not in result  # nothing here counts rows, so claim nothing
 
     async def test_generated_write_is_refused(self, mock_db):
         llm = MockLLMProvider()
