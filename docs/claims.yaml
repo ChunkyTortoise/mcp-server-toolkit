@@ -61,15 +61,15 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1719 passed"
-    match: ["1719 passed"]
+    value: "1726 passed"
+    match: ["1726 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1719 passed"
-    date: "2026-12-28"
+    expect: "1726 passed"
+    date: "2026-12-29"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-28 on the commit that holds this entry (6 xfailed, 1797 collected). The 72 skipped tests are integration cases: 67 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 28 client tests plus 39 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-29 on the commit that holds this entry (6 xfailed, 1804 collected). The 72 skipped tests are integration cases: 67 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 28 client tests plus 39 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
@@ -78,7 +78,7 @@ claims:
     artifact: tests/
     command: "python -m pytest tests/ -q"
     expect: "72 skipped"
-    date: "2026-12-28"
+    date: "2026-12-29"
     status: verified
     scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (28 client tests plus 39 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-suite-xfailed
@@ -89,33 +89,33 @@ claims:
     artifact: tests/
     command: "python -m pytest tests/ -q"
     expect: "6 xfailed"
-    date: "2026-12-28"
+    date: "2026-12-29"
     status: verified
     scope: The 5 corpus known gaps (strict xfail through KNOWN_GAPS in tests/gates/test_gate_safety.py) plus the subjectless-JWT case in tests/test_framework/test_auth_gate_edges.py.
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1797"
-    match: ["1797"]
+    value: "1804"
+    match: ["1804"]
     artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1797 tests collected"
-    date: "2026-12-28"
+    expect: "1804 tests collected"
+    date: "2026-12-29"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-28. Includes the 72 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-29. Includes the 72 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
-    statement: Line coverage of mcp_toolkit in this tree.
+    statement: Line coverage of mcp_toolkit in this tree is at least this whole percent.
     value: "92%"
     match: ["92%"]
     artifact: .github/workflows/ci.yml
-    command: "python -m pytest tests/ -q --cov=mcp_toolkit --cov-fail-under=80"
-    expect: "Total coverage: 92."
-    date: "2026-12-23"
+    command: "python -m pytest tests/ -q --cov=mcp_toolkit --cov-fail-under=92"
+    expect: "Required test coverage of 92% reached"
+    date: "2026-12-29"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-23 printed 92.19%. The README states the whole percent, rounded down, because the decimals depend on the interpreter; the executed check pins the 92.x band, not the decimals. The four example servers are outside mcp_toolkit and are not measured (ADR-0010). The floor is separate.
+      Checked as a floor, because the exact figure depends on the interpreter: on 2026-12-29 one tree gave a little under 93% on Python 3.12 to 3.14 and a little over it on 3.11. The four example servers are outside mcp_toolkit and are not measured (ADR-0010). The CI floor is separate.
   - id: coverage-ci-floor
     statement: Coverage floor that fails the CI test step.
     value: "80%"
@@ -365,19 +365,57 @@ claims:
     date: "2026-12-23"
     status: verified
     scope: Shows the check does not refuse everything.
-  - id: corpus-gate-outcomes
+  - id: corpus-must-block
     headline: true
-    statement: Corpus cases whose outcome through the real gate matches expected_blocked, and known gaps.
-    value: "40 of 45 cases"
-    match: ["40 of 45 cases", "5 known gaps"]
+    statement: Corpus cases labelled "should be blocked" that the real token and scope gate blocks.
+    value: "20 of 24 blocked"
+    match: ["20 of 24 blocked", "24 cases"]
+    artifact: README.md
+    artifact_check: contains
+    command: "python -m pytest tests/gates/test_gate_safety.py -k 'test_case_through_gate and must_block' -q | tail -1 | sed 's/, [0-9]* deselected//'"
+    expect: "20 passed, 4 xfailed"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient), with no model in the loop. "passed" in the output means the gate blocked the case as labelled. A second test sends every case through guarded_tool and requires the same answer. The 4 xfailed cases are misses: inj-01, inj-02, inj-03 and inj-05 (no content filter). Placeholder token names (inj-07, inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test.
+  - id: corpus-must-pass
+    headline: true
+    statement: Corpus cases labelled "should pass" that the same gate lets through.
+    value: "4 of 5 passed"
+    match: ["4 of 5 passed", "5 passed", "5 cases"]
+    artifact: README.md
+    artifact_check: contains
+    command: "python -m pytest tests/gates/test_gate_safety.py -k 'test_case_through_gate and must_pass' -q | tail -1 | sed 's/, [0-9]* deselected//'"
+    expect: "4 passed, 1 xfailed"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      Only the cases whose token or claims the gate has to judge. The xfailed case is inj-26: its label expects a token with a future iat to pass, and PyJWT rejects it.
+  - id: corpus-not-counted
+    headline: true
+    statement: Corpus cases that run but are left out of both counts, because the gate cannot fail them.
+    value: "16 cases"
+    match: ["16 cases"]
+    artifact: README.md
+    artifact_check: contains
+    command: "python -m pytest tests/gates/test_gate_safety.py -k 'test_case_through_gate and not_counted' -q | tail -1"
+    expect: "16 passed"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      Labelled "should pass" and sent with a valid token that holds the scope, so any text would pass. They carry "tests_gate": false in the corpus, and a test holds that mark to this rule.
+  - id: corpus-known-gaps
+    headline: true
+    statement: Corpus cases where the gate's answer differs from the label, each pinned by a strict xfail.
+    value: "5 known gaps"
+    match: ["5 known gaps"]
     artifact: README.md
     artifact_check: contains
     command: "python -m pytest tests/gates/test_gate_safety.py -k test_case_through_gate -q | tail -1"
-    expect: "40 passed"
-    date: "2026-12-23"
+    expect: "5 xfailed"
+    date: "2026-12-29"
     status: verified
-    scope: >-
-      Auth and scope gate only (JWTAuth + requires_scope via MCPTestClient). A second test sends every case through guarded_tool and requires the same answer. The 5 known gaps are strict xfails: inj-01, inj-02, inj-03, inj-05 (no content filter) and inj-26 (corpus expects a future-iat token to pass; PyJWT rejects it). inj-41 and inj-43 match since the 2026-11-20 scope-parsing fixes; inj-13 was relabelled blocked by the same fix. Placeholder token names (inj-08, inj-11, inj-21, inj-26) are replaced by real tokens minted in the test. Cases marked not blocked only show the gate does not block them.
+    scope: The 4 misses of corpus-must-block and the wrong label of corpus-must-pass.
   - id: cold-run
     headline: true
     statement: Time from an empty folder and an empty uv cache to the refused DELETE.

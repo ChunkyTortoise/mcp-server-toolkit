@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -344,8 +345,26 @@ def _positive_env(name: str, default: int) -> int:
     return value
 
 
+_HELP = """Read-only SQL for one Postgres database, over stdio or authenticated HTTP.
+
+This command has two tools: run_sql and list_tables.
+The two that turn a question into SQL, query_database and explain_query, exist only
+from Python code: create_server(settings, client, llm=your_provider).
+
+DATABASE_URL names the database. MCP_TRANSPORT is stdio (default) or streamable-http.
+Each caller's calls are limited over HTTP only, by MCP_DB_MAX_CALLS_PER_MINUTE.
+stdio has no call limit.
+
+HTTP also needs MCP_ISSUER, MCP_RESOURCE_URL and one of MCP_JWKS_URI and
+MCP_JWT_SECRET. All settings are in docs/DEPLOYMENT.md in the repository."""
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="mcp-toolkit-db", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="mcp-toolkit-db",
+        description=_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.parse_args()
     from mcp_toolkit.servers.database_query.postgres_client import PostgresClient
 
@@ -364,6 +383,12 @@ def main() -> None:
     if transport == "stdio":
         client = PostgresClient(dsn=dsn, read_only=True, **client_limits) if dsn else None
         settings = DatabaseServerSettings(max_rows=max_rows, max_output_chars=max_output_chars)
+        # On stderr: over stdio, stdout is the MCP channel.
+        print(
+            "mcp-toolkit-db: stdio has no call limit. "
+            "MCP_DB_MAX_CALLS_PER_MINUTE applies to streamable-http only.",
+            file=sys.stderr,
+        )
         create_server(settings, client).run()
         return
     if transport != "streamable-http":

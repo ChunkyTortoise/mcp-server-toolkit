@@ -19,6 +19,7 @@ from mcp_toolkit.servers.database_query import DatabaseServerSettings, create_se
 QUERIES = (
     "SELECT id, name FROM items",
     "WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d",
+    "DELETE FROM items",  # SQLite would run this one, so the count below means something
     "SELECT count(*) AS items_left FROM items",
 )
 

@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It prints one allowed query, the refused one, and proof that nothing was deleted:
+It prints one allowed query, two refused ones, and a count that shows the rows are still there:
 
 ```text
 > SELECT id, name FROM items
@@ -34,13 +34,18 @@ It prints one allowed query, the refused one, and proof that nothing was deleted
 > WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d
 isError: Error executing tool run_sql: Query refused: only one read-only statement is allowed
 
+> DELETE FROM items
+isError: Error executing tool run_sql: Query refused: only one read-only statement is allowed
+
 > SELECT count(*) AS items_left FROM items
 | items_left |
 | --- |
 | 3 |
 ```
 
-Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1719 passed, 72 skipped, 6 xfailed`.
+Postgres would run the first refused statement; SQLite cannot. SQLite would run the second: with the check turned off, [a test](tests/test_readme_output.py) loses all three rows.
+
+Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1726 passed, 72 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -100,14 +105,17 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1719 passed**, **72 skipped**, **6 xfailed** | 2026-12-28 |
-| Token and scope cases where the answer matches the label | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
+| Test suite | **1726 passed**, **72 skipped**, **6 xfailed** | 2026-12-29 |
+| Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
+| Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
 | SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |
-| Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
+| Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2026-12-06 |
 
 The skipped tests need Postgres or Redis, and CI runs them. Of the 5 known gaps, four are text attacks that a token check cannot see, and one is a wrong label. The sixth xfailed test is a token rule [still to be decided](docs/LIMITS.md#limits). The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
+
+Another **16 cases** run but are not counted. They send a valid token, so the check lets them through whatever their text says.
 
 Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 
@@ -117,7 +125,8 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 - **Callers share one database role.** A caller sees every row that role can read, except in tables where you add a [row-level-security policy](examples/row_level_security.sql). Over HTTP the server gives each query the caller's user id for that policy.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
 - **Nothing here measures a live model.** There is no attack success rate against a real agent.
-- **Rate limits are per process** unless you pass a Redis-backed limiter.
+- **Rate limits are per process** unless your code passes a Redis-backed limiter. In `mcp-toolkit-db` the call limit works over HTTP only: stdio has none.
+- **`mcp-toolkit-db` does not turn questions into SQL.** It has `run_sql` and `list_tables`. The two question tools exist only from Python code, when you pass an `llm` to `create_server`.
 
 [All decisions, failures and limits](docs/LIMITS.md).
 

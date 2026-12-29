@@ -370,6 +370,15 @@ class TestMain:
             db_server.main()
         assert capsys.readouterr().out.startswith("usage: mcp-toolkit-db")
 
+    def test_help_says_what_the_command_leaves_out(self, monkeypatch, capsys):
+        monkeypatch.setattr("sys.argv", ["mcp-toolkit-db", "--help"])
+        with pytest.raises(SystemExit):
+            db_server.main()
+        text = " ".join(capsys.readouterr().out.split())
+        assert "This command has two tools: run_sql and list_tables." in text
+        assert "query_database and explain_query" in text and "only from Python code" in text
+        assert "stdio has no call limit" in text
+
 
 class TestMainHappyPaths:
     """main() wiring with EnhancedMCP.run and PostgresClient replaced by recorders."""
@@ -428,6 +437,18 @@ class TestMainHappyPaths:
         assert client is None and settings.http is None
         assert recorded["runs"] == [((), {})]
 
+    @pytest.mark.parametrize("limit", [None, "5"])
+    def test_stdio_says_on_stderr_that_it_has_no_call_limit(
+        self, recorded, monkeypatch, capsys, limit
+    ):
+        if limit:
+            monkeypatch.setenv("MCP_DB_MAX_CALLS_PER_MINUTE", limit)
+        db_server.main()
+        out, err = capsys.readouterr()
+        assert out == "", "stdout is the MCP channel"
+        assert "stdio has no call limit" in err
+        assert "MCP_DB_MAX_CALLS_PER_MINUTE" in err
+
     def test_stdio_with_database_url_builds_a_read_only_client(self, recorded, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", "postgresql://reader@db.invalid/x")
         monkeypatch.setenv("MCP_DB_MAX_ROWS", "7")
@@ -453,7 +474,7 @@ class TestMainHappyPaths:
         ],
     )
     def test_streamable_http_passes_bind_and_key_source(
-        self, recorded, monkeypatch, key_env, expected
+        self, recorded, monkeypatch, capsys, key_env, expected
     ):
         monkeypatch.setenv("MCP_TRANSPORT", "streamable-http")
         monkeypatch.setenv("DATABASE_URL", "postgresql://reader@db.invalid/x")
@@ -463,6 +484,7 @@ class TestMainHappyPaths:
         for key, value in key_env.items():
             monkeypatch.setenv(key, value)
         db_server.main()
+        assert "no call limit" not in capsys.readouterr().err
         assert recorded["clients"][0]["read_only"] is True
         assert recorded["clients"][0]["identify_caller"] is True
         settings, _ = recorded["servers"][0]
