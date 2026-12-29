@@ -747,6 +747,44 @@ async def test_integration_a_missing_identity_clears_a_session_value():
 
 
 @pytest_asyncio.fixture
+async def views_of_owned_orders(admin_pool):
+    """Ways to read owned_orders through a superuser's object, for one test."""
+    await admin_pool.execute("""
+        CREATE SCHEMA rls_views;
+        CREATE VIEW rls_views.plain AS SELECT * FROM owned_orders;
+        CREATE VIEW rls_views.invoker WITH (security_invoker = true) AS SELECT * FROM owned_orders;
+        CREATE MATERIALIZED VIEW rls_views.stored AS SELECT * FROM owned_orders;
+        CREATE FUNCTION rls_views.definer() RETURNS SETOF owned_orders LANGUAGE sql STABLE
+            SECURITY DEFINER AS 'SELECT * FROM public.owned_orders';
+        GRANT USAGE ON SCHEMA rls_views TO mcp_reader;
+        GRANT SELECT ON ALL TABLES IN SCHEMA rls_views TO mcp_reader;
+    """)
+    yield
+    await admin_pool.execute("DROP SCHEMA rls_views CASCADE")
+
+
+@pytestmark_integration
+async def test_integration_not_blocked_a_view_skips_the_policy(views_of_owned_orders, reader_pool):
+    """not blocked: a superuser's view or function, unless the view is security_invoker."""
+    client = PostgresClient(pool=reader_pool, identify_caller=True)
+    owners = {}
+    with _as_caller("bob@example.test"):
+        for source in ("owned_orders", "invoker", "plain", "stored", "definer()"):
+            name = source if source == "owned_orders" else f"rls_views.{source}"
+            rows, _ = await client.fetch_bounded(f"SELECT owner FROM {name}", max_rows=10)  # noqa: S608
+            owners[source] = sorted({r["owner"] for r in rows})
+    print("not blocked: make views security_invoker, grant no other view or definer function")
+    bob, everyone = ["bob@example.test"], ["", "alice@example.test", "bob@example.test"]
+    assert owners == {
+        "owned_orders": bob,
+        "invoker": bob,
+        "plain": everyone,
+        "stored": everyone,
+        "definer()": everyone,
+    }
+
+
+@pytest_asyncio.fixture
 async def set_config_revoked(admin_pool):
     """The optional second layer in examples/row_level_security.sql, for one test."""
     function = "FUNCTION pg_catalog.set_config(text, text, boolean)"

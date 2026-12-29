@@ -62,6 +62,7 @@ Over HTTP, each query runs in a read-only transaction that first sets `mcp.calle
 - A call with no verified user sees no rows in such a table: stdio, or a token with no `sub`. The client id of such a token is not used.
 - The value holds no issuer. One server accepts tokens from one `MCP_ISSUER`. If you write your own verifier for several issuers, two of them may both have a user called `42`.
 - Do not connect as a superuser, or as a role with `BYPASSRLS`. Postgres skips every policy for them.
+- A view can skip the policy. By default Postgres checks a view's tables as the view's owner, so a view made by a superuser or a `BYPASSRLS` role shows every caller all rows. Create views over such a table `WITH (security_invoker = true)` (Postgres 15 or newer). A materialized view, or a `SECURITY DEFINER` function, made by such a role shows all rows too and has no such option: do not let the server's role use one over the table. Postgres lets every role run a new function until you revoke that. An integration test shows all four cases.
 - Postgres lets any role change `mcp.caller`. The SQL check refuses `set_config()` and `SET`. That check is one layer, so the example also shows how to revoke `set_config()` in the database, and what that costs.
 - `list_tables` still shows the names and columns of every table the role can read.
 

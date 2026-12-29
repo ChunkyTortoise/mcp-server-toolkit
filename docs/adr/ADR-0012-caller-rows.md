@@ -50,4 +50,5 @@ with the verified `sub` before each query, in the same read-only transaction.
 [`test_database_http.py`](../../tests/test_database_http.py) sends two tokens to one server on
 Postgres 16: own rows only, one pooled connection, concurrent calls, and SQL that tries to
 change the setting. [`test_postgres_client.py`](../../tests/test_database_query/test_postgres_client.py)
-covers a missing identity, a stale session value and the revoke, with and without it.
+covers a missing identity, a stale session value, views over the table, and the revoke, with
+and without it.

@@ -21,7 +21,8 @@ GRANT SELECT ON owned_orders TO mcp_reader;
 
 ALTER TABLE owned_orders ENABLE ROW LEVEL SECURITY;
 -- FORCE covers the table's owner too. Superusers and BYPASSRLS roles still see every row,
--- so the server must not connect as one.
+-- so the server must not connect as one. A view made by one skips the policy too, unless it is
+-- made WITH (security_invoker = true). See docs/DEPLOYMENT.md, "Each caller's own rows".
 ALTER TABLE owned_orders FORCE ROW LEVEL SECURITY;
 
 -- The setting is empty for a call with no verified user, and NULL if it was never set.

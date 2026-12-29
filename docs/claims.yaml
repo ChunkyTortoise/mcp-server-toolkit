@@ -69,18 +69,18 @@ claims:
     date: "2026-12-28"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-28 on the commit that holds this entry (6 xfailed, 1796 collected). The 71 skipped tests are integration cases: 66 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 27 client tests plus 39 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-28 on the commit that holds this entry (6 xfailed, 1797 collected). The 72 skipped tests are integration cases: 67 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 28 client tests plus 39 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
-    value: "71 skipped"
-    match: ["71 skipped"]
+    value: "72 skipped"
+    match: ["72 skipped"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "71 skipped"
+    expect: "72 skipped"
     date: "2026-12-28"
     status: verified
-    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (27 client tests plus 39 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
+    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (28 client tests plus 39 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-suite-xfailed
     headline: true
     statement: Tests that fail as expected (strict xfail) in the same run.
@@ -95,15 +95,15 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1796"
-    match: ["1796"]
+    value: "1797"
+    match: ["1797"]
     artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1796 tests collected"
+    expect: "1797 tests collected"
     date: "2026-12-28"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-28. Includes the 71 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-28. Includes the 72 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
