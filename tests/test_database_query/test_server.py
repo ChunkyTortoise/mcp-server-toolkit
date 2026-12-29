@@ -486,6 +486,7 @@ class TestMainHappyPaths:
         db_server.main()
         assert "no call limit" not in capsys.readouterr().err
         assert recorded["clients"][0]["read_only"] is True
+        assert recorded["clients"][0]["identify_caller"] is True
         settings, _ = recorded["servers"][0]
         assert (settings.jwks_uri, settings.jwt_secret) == expected
         assert settings.http is not None and settings.http.port == 8123

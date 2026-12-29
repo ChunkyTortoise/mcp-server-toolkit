@@ -61,26 +61,26 @@ claims:
   - id: test-suite-passed
     headline: true
     statement: Tests passing in this tree with the development extras installed.
-    value: "1720 passed"
-    match: ["1720 passed"]
+    value: "1725 passed"
+    match: ["1725 passed"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "1720 passed"
+    expect: "1725 passed"
     date: "2026-12-28"
     status: verified
     scope: >-
-      Local run on Python 3.13 on 2026-12-28 on the commit that holds this entry (6 xfailed, 1769 collected). The 43 skipped tests are integration cases: 38 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 22 client tests plus 16 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
+      Local run on Python 3.13 on 2026-12-28 on the commit that holds this entry (6 xfailed, 1803 collected). The 72 skipped tests are integration cases: 67 Postgres (INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL; 28 client tests plus 39 database_query HTTP tests) and five Redis (INTEGRATION=1 and REDIS_URL). The two example.com scraper tests stub DNS, so the run needs no network after install.
   - id: test-suite-skipped
     headline: true
     statement: Tests skipped in the same run.
-    value: "43 skipped"
-    match: ["43 skipped"]
+    value: "72 skipped"
+    match: ["72 skipped"]
     artifact: tests/
     command: "python -m pytest tests/ -q"
-    expect: "43 skipped"
+    expect: "72 skipped"
     date: "2026-12-28"
     status: verified
-    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (22 client tests plus 16 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
+    scope: Postgres integration tests gated on INTEGRATION=1, DATABASE_URL and ADMIN_DATABASE_URL (28 client tests plus 39 database_query HTTP tests), and Redis integration tests gated on INTEGRATION=1 and REDIS_URL.
   - id: test-suite-xfailed
     headline: true
     statement: Tests that fail as expected (strict xfail) in the same run.
@@ -95,15 +95,15 @@ claims:
   - id: test-collected
     headline: true
     statement: Tests collected, including skipped ones.
-    value: "1769"
-    match: ["1769"]
+    value: "1803"
+    match: ["1803"]
     artifact: docs/EVIDENCE.md
     artifact_check: contains
     command: "python -m pytest tests/ --collect-only -q | tail -2"
-    expect: "1769 tests collected"
+    expect: "1803 tests collected"
     date: "2026-12-28"
     status: verified
-    scope: Published in the README Results table, dated 2026-12-28. Includes the 43 integration tests that skip without INTEGRATION=1.
+    scope: Published in the README Results table, dated 2026-12-28. Includes the 72 integration tests that skip without INTEGRATION=1.
   - id: coverage-measured
     headline: true
     statement: Line coverage of mcp_toolkit in this tree.
@@ -403,14 +403,14 @@ claims:
     scope: Directory count; each server also has a console script in pyproject.toml. Four more run from examples/servers and are not in the package.
   - id: adr-count
     statement: Architecture decision records in the repository.
-    value: "11"
-    match: ["11"]
+    value: "12"
+    match: ["12"]
     artifact: docs/adr/
     command: "ls docs/adr/ADR-*.md | wc -l"
-    expect: "11"
-    date: "2026-12-24"
+    expect: "12"
+    date: "2026-12-28"
     status: verified
-    scope: ADR-0011 (Python 3.11.5 floor) is the newest.
+    scope: ADR-0012 (each caller's own rows) is the newest.
   - id: five-gates
     statement: Gate test suites.
     value: "5"

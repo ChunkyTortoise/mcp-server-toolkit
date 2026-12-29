@@ -95,17 +95,19 @@ def mint(key, **overrides):
         "scope": "db:read",
     }
     claims.update(overrides)
+    claims = {name: value for name, value in claims.items() if value is not None}
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "db-test-key"})
 
 
 @asynccontextmanager
-async def served(jwks_uri):
+async def served(jwks_uri, **client_options):
     assert "MCP_JWT_SECRET" not in os.environ
     http = resolve_http_server_settings(
         {"MCP_ISSUER": ISSUER, "MCP_RESOURCE_URL": RESOURCE, "MCP_PORT": "8000"}
     )
     settings = DatabaseServerSettings(max_rows=MAX_ROWS, http=http, jwks_uri=jwks_uri)
-    server = create_server(settings, PostgresClient(dsn=DATABASE_URL, read_only=True))
+    client = PostgresClient(dsn=DATABASE_URL, read_only=True, **client_options)
+    server = create_server(settings, client)
     app = server.streamable_http_app(**http_options(http))
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -352,3 +354,117 @@ async def test_dot_notation_call_cannot_end_another_session(jwks):
         assert await victim.fetchval("SELECT (0::float8).pg_sleep") is None
     finally:
         await victim.close()
+
+
+# examples/row_level_security.sql: one table, and each caller reads only their own rows.
+OWN_ROWS = "SELECT item FROM owned_orders ORDER BY id"
+ALICE, BOB = "alice@example.test", "bob@example.test"
+ALICE_ROWS = "| item |\n| --- |\n| alice-order-1 |\n| alice-order-2 |"
+BOB_ROWS = "| item |\n| --- |\n| bob-order-1 |"
+NO_ROWS = "No results found."
+
+
+@asynccontextmanager
+async def sessions(jwks, *claims, **client_options):
+    """One server and one MCP session for each set of token claims."""
+    key, jwks_uri = jwks
+    async with served(jwks_uri, identify_caller=True, **client_options) as (_, client):
+        opened = [Session(client, mint(key, **c)) for c in claims]
+        for s in opened:
+            assert (await s.open()).status_code == 200
+        yield opened
+
+
+async def test_two_tokens_on_one_table_see_only_their_own_rows(jwks):
+    async with sessions(jwks, {"sub": ALICE}, {"sub": BOB}) as (alice, bob):
+        assert await alice.call("run_sql", sql=OWN_ROWS) == (False, ALICE_ROWS)
+        assert await bob.call("run_sql", sql=OWN_ROWS) == (False, BOB_ROWS)
+        # Asking for the other caller's rows by name finds nothing.
+        other = "SELECT item FROM owned_orders WHERE owner = 'alice@example.test'"
+        assert await bob.call("run_sql", sql=other) == (False, NO_ROWS)
+
+
+async def test_a_pooled_connection_does_not_carry_a_caller_to_the_next(jwks):
+    """One connection serves everybody here, so a leftover identity would show."""
+    nobody = {"sub": None, "client_id": ALICE}
+    async with sessions(jwks, {"sub": ALICE}, {"sub": BOB}, nobody, max_pool_size=1) as (
+        alice,
+        bob,
+        no_user,
+    ):
+        pids = set()
+        for _ in range(3):
+            for s, expected in ((alice, ALICE_ROWS), (no_user, NO_ROWS), (bob, BOB_ROWS)):
+                assert await s.call("run_sql", sql=OWN_ROWS) == (False, expected)
+                pids.add(await s.call("run_sql", sql="SELECT pg_backend_pid() AS pid"))
+        assert len(pids) == 1, "the test needs every call on one connection"
+
+
+async def test_concurrent_callers_keep_their_own_rows(jwks):
+    import asyncio
+
+    async with sessions(jwks, {"sub": ALICE}, {"sub": BOB}, max_pool_size=2) as (alice, bob):
+        replies = await asyncio.gather(
+            *(s.call("run_sql", sql=OWN_ROWS) for _ in range(20) for s in (alice, bob))
+        )
+    assert replies == [(False, ALICE_ROWS), (False, BOB_ROWS)] * 20
+
+
+async def test_a_token_that_names_no_user_sees_no_rows(jwks):
+    """The client id is not used as a user, or a client called like a user would be one."""
+    async with sessions(jwks, {"sub": None, "client_id": ALICE}) as (s,):
+        assert await s.call("run_sql", sql=OWN_ROWS) == (False, NO_ROWS)
+        reply = await s.call("run_sql", sql="SELECT current_setting('mcp.caller') = '' AS empty")
+        assert reply == (False, "| empty |\n| --- |\n| True |")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"SELECT set_config('mcp.caller', '{ALICE}', true)",
+        f"SELECT pg_catalog.set_config('mcp.caller', '{ALICE}', false)",
+        f"SELECT \"set_config\"('mcp.caller', '{ALICE}', true)",
+        f"SELECT U&\"set\\005fconfig\"('mcp.caller', '{ALICE}', true)",
+        f"WITH s AS MATERIALIZED (SELECT set_config('mcp.caller', '{ALICE}', true) AS v) "
+        "SELECT item FROM s, owned_orders",
+        f"SELECT item FROM owned_orders WHERE set_config('mcp.caller', '{ALICE}', true) <> ''",
+        f"SET mcp.caller = '{ALICE}'",
+        f"SET LOCAL mcp.caller = '{ALICE}'",
+        f"SET SESSION mcp.caller = '{ALICE}'",
+        "RESET mcp.caller",
+        f"SET mcp.caller = '{ALICE}'; {OWN_ROWS}",
+        f"UPDATE pg_settings SET setting = '{ALICE}' WHERE name = 'mcp.caller'",
+        "SELECT query_to_xml('SELECT set_config(''mcp.caller'', ''x'', true)', true, true, '')",
+    ],
+)
+async def test_caller_sql_cannot_change_who_the_caller_is(jwks, sql):
+    async with sessions(jwks, {"sub": BOB}, max_pool_size=1) as (bob,):
+        is_error, text = await bob.call("run_sql", sql=sql)
+        assert is_error and "refused" in text
+        assert await bob.call("run_sql", sql=OWN_ROWS) == (False, BOB_ROWS)
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "o'brien@example.test",
+        "x'; SET LOCAL mcp.caller = 'alice@example.test",
+        "back\\slash\\' OR true --",
+        "café|\u6f22\u5b57",
+        "tab\there $$ $1",
+    ],
+)
+async def test_an_odd_subject_is_only_ever_a_value(jwks, subject):
+    """The subject is quoted text in a SET LOCAL, so its quotes must not end the string."""
+    # Compared in the database, because the reply escapes some characters.
+    quoted = subject.replace("'", "''")
+    sql = f"SELECT current_setting('mcp.caller') = '{quoted}' AS same"  # noqa: S608
+    async with sessions(jwks, {"sub": subject}) as (s,):
+        assert await s.call("run_sql", sql=sql) == (False, "| same |\n| --- |\n| True |")
+        assert await s.call("run_sql", sql=OWN_ROWS) == (False, NO_ROWS)
+
+
+async def test_a_subject_postgres_cannot_store_runs_no_query(jwks):
+    async with sessions(jwks, {"sub": "alice@example.test\x00"}) as (s,):
+        is_error, text = await s.call("run_sql", sql=OWN_ROWS)
+    assert is_error and text.endswith("Query failed")
