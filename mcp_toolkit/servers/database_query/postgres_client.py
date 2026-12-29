@@ -25,6 +25,11 @@ owned pool also gets it as a session default plus an asyncpg command_timeout.
 Results are read one row at a time against a byte budget (max_result_bytes), so a
 query that returns huge cells stops early. One row is still read in full: a single
 cell larger than the budget is held in memory once before the fetch stops.
+
+With ``identify_caller=True`` that transaction also sets ``mcp.caller`` to the ``sub``
+claim of the token the HTTP transport verified, so a row-level-security policy can compare
+it with an owner column (examples/row_level_security.sql). ``mcp-toolkit-db`` turns it on
+over HTTP. The setting changes nothing for a table without such a policy.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
+from mcp_toolkit.framework.http_auth import get_request_access_token
 from mcp_toolkit.servers.database_query.sql_safety import (
     validate_identifier,
     validate_read_only,
@@ -45,6 +51,21 @@ logger = logging.getLogger(__name__)
 
 # Kept so existing imports of the private name keep working.
 _validate_read_only = validate_read_only
+
+
+def _set_caller_sql() -> str:
+    """``SET LOCAL mcp.caller`` to this request's verified user, or to empty text.
+
+    Only ``sub`` counts. A token without one names a client, and a client may be called
+    like a user, so it gets the empty value and a policy shows it no rows. SET takes no
+    bound parameter, hence the quoting: an E'' string reads the same whatever
+    ``standard_conforming_strings`` says. ``set_config()`` would take a parameter, but then
+    a database could not revoke that function from the role.
+    """
+    access = get_request_access_token()
+    subject = (access.subject or "") if access else ""
+    quoted = subject.replace("\\", "\\\\").replace("'", "''")
+    return f"SET LOCAL mcp.caller = E'{quoted}'"
 
 
 def _coordinate(value: float) -> str:
@@ -111,6 +132,9 @@ class PostgresClient:
     The server calls ``fetch_bounded(sql, max_rows)`` for caller SQL and
     ``fetch(schema_query)`` for schema introspection. Give either ``pool`` (owned
     by the caller) or ``dsn`` (the client opens and closes its own pool).
+
+    ``identify_caller`` sets ``mcp.caller`` in every ``fetch_bounded`` transaction. The
+    other methods do not set it, so a policy on ``mcp.caller`` shows them no rows.
     """
 
     pool: Any = None
@@ -119,6 +143,7 @@ class PostgresClient:
     max_pool_size: int = 5
     statement_timeout_ms: int = 5_000
     max_result_bytes: int = 1_000_000
+    identify_caller: bool = False
     _owned_pool: bool = field(default=False, init=False, repr=False)
     _users: int = field(default=0, init=False, repr=False)
     _open_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
@@ -182,6 +207,8 @@ class PostgresClient:
                 await conn.execute(
                     f"SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}"
                 )
+                if self.identify_caller:
+                    await conn.execute(_set_caller_sql())
                 cursor = await conn.cursor(sql)
                 while size < self.max_result_bytes:
                     row = await cursor.fetchrow()

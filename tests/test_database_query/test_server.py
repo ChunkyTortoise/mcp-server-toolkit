@@ -464,6 +464,7 @@ class TestMainHappyPaths:
             monkeypatch.setenv(key, value)
         db_server.main()
         assert recorded["clients"][0]["read_only"] is True
+        assert recorded["clients"][0]["identify_caller"] is True
         settings, _ = recorded["servers"][0]
         assert (settings.jwks_uri, settings.jwt_secret) == expected
         assert settings.http is not None and settings.http.port == 8123

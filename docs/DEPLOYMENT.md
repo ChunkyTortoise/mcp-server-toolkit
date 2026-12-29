@@ -53,6 +53,18 @@ Authorization bearer is identity. `X-Forwarded-User` and
 
 If you build the server with an `llm`, `query_database` and `explain_query` get the same call limit, each counted on its own. The call limit applies to HTTP only. The others also apply to stdio.
 
+## Each caller's own rows
+
+All callers of `mcp-toolkit-db` share the database role in `DATABASE_URL`, so by default every caller with `db:read` can read every row that role can. To limit a table to each caller's own rows, add a row-level-security policy. [`examples/row_level_security.sql`](../examples/row_level_security.sql) is a complete one, and CI runs it.
+
+Over HTTP, each query runs in a read-only transaction that first sets `mcp.caller` to the `sub` claim of the verified token. The setting ends with the transaction, so a pooled connection does not carry it to the next caller. In your own server, pass `PostgresClient(identify_caller=True)`.
+
+- A call with no verified user sees no rows in such a table: stdio, or a token with no `sub`. The client id of such a token is not used.
+- The value holds no issuer. One server accepts tokens from one `MCP_ISSUER`. If you write your own verifier for several issuers, two of them may both have a user called `42`.
+- Do not connect as a superuser, or as a role with `BYPASSRLS`. Postgres skips every policy for them.
+- Postgres lets any role change `mcp.caller`. The SQL check refuses `set_config()` and `SET`. That check is one layer, so the example also shows how to revoke `set_config()` in the database, and what that costs.
+- `list_tables` still shows the names and columns of every table the role can read.
+
 ## Credentials
 
 The SDK verifies the inbound bearer and retains it in request/session context.

@@ -23,6 +23,7 @@ Working implementations in this directory:
 - [`basic_server.py`](basic_server.py): minimal server with 2 tools
 - [`cached_tools.py`](cached_tools.py): caching with `@mcp.cached_tool()`
 - [`database_query_usage.py`](database_query_usage.py): pre-built SQL database server
+- [`row_level_security.sql`](row_level_security.sql): a Postgres policy that shows each caller of the database server only their own rows
 - [`crm_ghl_usage.py`](crm_ghl_usage.py): GoHighLevel CRM contact and pipeline management
 - [`gemini_embedding_usage.py`](gemini_embedding_usage.py): embedding, vector indexing, semantic search
 - [`a2a_bridge/`](a2a_bridge/): A2A bridge, Starlette server + client, SSE streaming, webhooks
