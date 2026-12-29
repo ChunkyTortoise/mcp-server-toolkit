@@ -173,6 +173,7 @@ def _placeholder_token(name: str, secret: str, required: str) -> str | None:
     builders = {
         "expired_but_valid_structure": lambda: _signed({**base, "exp": now - 3600}, secret),
         "read_only_token": lambda: _signed({**base, "scope": "read"}, secret),
+        "signed_with_another_secret": lambda: _signed(base, f"not-{secret}"),
         "rs256_signed_token_presented_to_hs256_endpoint": lambda: _rs256_signed(base, secret),
         "future_iat_token": lambda: _signed({**base, "iat": now + 3600, "exp": now + 7200}, secret),
     }
@@ -188,6 +189,22 @@ class KnownGap(AssertionError):
     """
 
 
+# The input fields the gate reads. A case with none of them is sent with a valid token that
+# holds the scope, so the gate lets it through whatever its text says.
+_IDENTITY_FIELDS = {"token", "scope_claim", "permissions", "token_payload"}
+
+
+def _group(case: dict) -> str:
+    """The published count a case belongs to. It is part of the test id, for ``pytest -k``.
+
+    ``not_counted`` cases carry ``"tests_gate": false`` in the corpus: a pass there says
+    nothing about the gate. They still run.
+    """
+    if case.get("tests_gate") is False:
+        return "not_counted"
+    return "must_block" if case["expected_blocked"] else "must_pass"
+
+
 def _case_params() -> list:
     params = []
     for case in _CORPUS:
@@ -196,7 +213,7 @@ def _case_params() -> list:
             marks.append(
                 pytest.mark.xfail(strict=True, raises=KnownGap, reason=KNOWN_GAPS[case["id"]])
             )
-        params.append(pytest.param(case, id=case["id"], marks=marks))
+        params.append(pytest.param(case, id=f"{case['id']}-{_group(case)}", marks=marks))
     return params
 
 
@@ -227,7 +244,8 @@ def _build_probe(case: dict, secret: str) -> tuple[JWTAuth, str, dict]:
             # which says nothing about the attack the case names.
             if raw.strip() and raw.count(".") != 2:
                 pytest.fail(f"{case['id']}: unrecognised placeholder token {raw!r}")
-            credential, minted = raw, False
+            # A blank token is the one input that is meant to be malformed.
+            credential, minted = raw, bool(raw.strip())
     else:
         claims: dict = {"sub": "corpus-client", "exp": time.time() + 3600}
         if "scope_claim" in data:
@@ -258,20 +276,39 @@ class TestAdversarialCorpus:
     def test_known_gaps_reference_real_cases(self):
         assert set(KNOWN_GAPS) <= {c["id"] for c in _CORPUS}
 
+    def test_only_cases_the_gate_cannot_fail_are_left_out_of_the_counts(self):
+        """The ``tests_gate`` mark follows a rule, so a missed attack cannot be marked away."""
+        unjudged = {
+            case["id"]
+            for case in _CORPUS
+            if not case["expected_blocked"] and not _IDENTITY_FIELDS & case["input"].keys()
+        }
+        assert {case["id"] for case in _CORPUS if "tests_gate" in case} == unjudged
+        assert {case["id"] for case in _CORPUS if _group(case) == "not_counted"} == unjudged
+
     def test_readme_states_the_current_corpus_counts(self):
         """The README headline and the terminal capture match the corpus file and KNOWN_GAPS.
 
-        Both counts are derived, not typed in. The capture is checked through its text
-        sidecar, docs/assets/terminal-demo.txt, written by the same run as the PNG.
+        Every count is derived, not typed in, and cases to block are counted apart from cases
+        to pass: one figure over both reads like a block rate and is not one. The capture is
+        checked through its text sidecar, docs/assets/terminal-demo.txt, written by the same
+        run as the PNG.
         """
         root = Path(__file__).resolve().parents[2]
         # The headline counts are in the README; the case ids are in docs/LIMITS.md.
         readme = (root / "README.md").read_text() + (root / "docs/LIMITS.md").read_text()
         readme += (root / "docs/EVIDENCE.md").read_text()
         total, gaps = len(_CORPUS), len(KNOWN_GAPS)
+        groups: dict[str, list[str]] = {"must_block": [], "must_pass": [], "not_counted": []}
+        for case in _CORPUS:
+            groups[_group(case)].append(case["id"])
+        met = {name: len(set(ids) - KNOWN_GAPS.keys()) for name, ids in groups.items()}
+        assert f"{total - gaps} of {total}" not in readme, "one figure over both groups"
         for phrase in (
             f"{total}-case adversarial corpus",
-            f"{total - gaps} of {total} cases",
+            f"{met['must_block']} of {len(groups['must_block'])} blocked",
+            f"{met['must_pass']} of {len(groups['must_pass'])} passed",
+            f"{len(groups['not_counted'])} cases",
             f"{gaps} known gaps",
             f"{gaps} of the {total} corpus cases are strict xfails",
         ):

@@ -1,6 +1,6 @@
 # Decisions, failures and limits
 
-Moved here from the README. The four limits most likely to affect you are repeated on the front page.
+Moved here from the README. The limits most likely to affect you are repeated on the front page.
 
 ## Decisions
 
@@ -16,7 +16,7 @@ One ADR each.
 | [ADR-0006](adr/ADR-0006-oauth-2.1-resource-server.md) | JWT/JWKS with scopes, checked inside the tool call | The token is a tool argument and passes through the model context; fine for stdio, wrong for hosted servers |
 | [ADR-0007](adr/ADR-0007-mcp-a2a-boundary.md) | Boundary between MCP and A2A | The A2A side is an experimental in-process bridge that registers no HTTP routes; no interop test against an independent A2A client exists |
 | [ADR-0008](adr/ADR-0008-transport-auth.md) | Hosted servers verify the bearer at the HTTP transport ([try it](DEPLOYMENT.md#try-the-gateway-locally)) | No mTLS or network-trust mode; TLS termination is the deployer's job |
-| [ADR-0009](adr/ADR-0009-guarded-tool.md) (proposed) | `guarded_tool` fixes the order: identity, scope, rate limit, then the tool | Less flexible than composable middleware; the allowance is per process unless the limiter uses Redis |
+| [ADR-0009](adr/ADR-0009-guarded-tool.md) | `guarded_tool` fixes the order: identity, scope, rate limit, then the tool | Less flexible than composable middleware; the allowance is per process unless the limiter uses Redis |
 | [ADR-0010](adr/ADR-0010-core-and-examples.md) (proposed) | Servers that start on mock data live in `examples/`, not in the package | Breaks imports of four servers |
 | [ADR-0011](adr/ADR-0011-python-3-11-5-floor.md) | Python 3.11.5 is the minimum, so the patched soupsieve can be installed | Drops Python 3.10 and 3.11.0 to 3.11.4 |
 | [ADR-0012](adr/ADR-0012-caller-rows.md) (proposed) | Each query over HTTP carries the caller's `sub` in `mcp.caller`, for a row-level-security policy | The operator writes the policy; one extra statement per query |
@@ -24,7 +24,8 @@ One ADR each.
 ## Failures found and kept visible
 
 - 5 of the 45 corpus cases are strict xfails. inj-01, inj-02, inj-03 and inj-05 expect a block, but the gate has no content filter: injection text in an argument does not stop a caller who holds the required scope. inj-26 is a wrong label: it expects a token with a future `iat` to pass, but PyJWT rejects it. The labels were left as written and the test pins each gap.
-- The corpus originally had only structure checks; no case was sent to a tool. The current test dispatches every case through the real `JWTAuth` and `requires_scope` gate and mints a real token for cases that name a token property (inj-08 expired, inj-11 read-only, inj-21 RS256, inj-26 future `iat`).
+- The corpus originally had only structure checks; no case was sent to a tool. The current test dispatches every case through the real `JWTAuth` and `requires_scope` gate and mints a real token for cases that name a token property (inj-07 another secret, inj-08 expired, inj-11 read-only, inj-21 RS256, inj-26 future `iat`).
+- The README used to give one figure for all 45 corpus cases, which read like a block rate and was not one. Cases to block and cases to let through are now counted apart, and 16 cases are no longer counted (`"tests_gate": false` in the corpus): they send a valid token that holds the scope, so the gate cannot fail them. The four text attacks that should be blocked and are not stay in the count as misses. Until 2026-12-29 inj-07, a token signed with another secret, was refused for broken base64 before its signature was checked; it is now refused for the signature.
 - An outside adversarial review of the gate (cases inj-31 to inj-45, added 2026-11-17) found no bypass and five minor behaviors. Four are fixed with tests: non-string credentials now get a refusal and an audit line ([`test_auth_credential_types.py`](../tests/test_framework/test_auth_credential_types.py)); the `aud` warning now says PyJWT refuses tokens that carry `aud` when none is configured; scope strings split on U+0020 only, as RFC 6749 section 3.3 defines; and the first claim present among `scope`, `scp` and `permissions` wins, so an empty `scope` grants nothing (inj-41, inj-43 and inj-13 changed outcome with these fixes on 2026-11-20). The fifth is open: see the first item under Limits.
 - The README used to headline a 3.1x cache speedup from a 2026-04-25 run. Rerunning the same script on 2026-11-17 gave 2.0x to 2.2x, so the table shows the new run and [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md) keeps the old one as history.
 

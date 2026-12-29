@@ -53,6 +53,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- The README reported the adversarial corpus as one figure over cases to block and cases to let through. The two are now counted apart: 20 of 24 blocked, 4 of 5 passed. 16 cases that the gate cannot fail still run and are not counted. Case inj-07 now carries a well-formed token signed with another secret; before, it was refused as malformed and never reached the signature check.
 - `mcp-toolkit-gateway`: a call refused for its scope no longer uses up the caller's rate limit. Both example tools now use `guarded_tool`, which checks the scope first.
 - `mcp-toolkit-db`: `--help` says that the command has only `run_sql` and `list_tables`, and that stdio has no call limit. Over stdio the server also prints the second point to stderr when it starts.
 - `examples/database_query_usage.py` also tries a plain `DELETE`, which SQLite would run. Before, its only refused statement was one that SQLite rejects by itself, so the row count at the end proved nothing.
