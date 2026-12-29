@@ -9,7 +9,9 @@ only when an explicit LLM provider is passed: there is no stub provider.
 ``DATABASE_URL``, ``MCP_ISSUER``, ``MCP_RESOURCE_URL`` and one key source
 (``MCP_JWKS_URI``, or ``MCP_JWT_SECRET`` for a local demo), and applies the bind,
 Host and Origin rules in docs/DEPLOYMENT.md. Every call needs a bearer with
-``db:read``; the SDK refuses a missing or under-scoped token before dispatch.
+``db:read``; the SDK refuses a missing or under-scoped token before dispatch. Each query
+runs with ``mcp.caller`` set to the token's ``sub``. That limits a caller to their own rows
+only on tables with a policy that reads it (examples/row_level_security.sql).
 """
 
 from __future__ import annotations
@@ -353,7 +355,7 @@ def main() -> None:
         max_rows = _positive_env("MCP_DB_MAX_ROWS", 100)
         max_output_chars = _positive_env("MCP_DB_MAX_OUTPUT_CHARS", 20_000)
         max_calls_per_minute = _positive_env("MCP_DB_MAX_CALLS_PER_MINUTE", 60)
-        client_limits = {
+        client_limits: dict[str, Any] = {
             "statement_timeout_ms": _positive_env("MCP_DB_STATEMENT_TIMEOUT_MS", 5_000),
             "max_result_bytes": _positive_env("MCP_DB_MAX_RESULT_BYTES", 1_000_000),
         }
@@ -388,7 +390,8 @@ def main() -> None:
         jwks_uri=jwks_uri,
         jwt_secret=secret,
     )
-    server = create_server(settings, PostgresClient(dsn=dsn, read_only=True, **client_limits))
+    client = PostgresClient(dsn=dsn, read_only=True, identify_caller=True, **client_limits)
+    server = create_server(settings, client)
     server.run(transport="streamable-http", host=http.host, port=http.port, **http_options(http))
 
 

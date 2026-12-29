@@ -205,6 +205,52 @@ async def test_fetch_bounded_sets_the_configured_statement_timeout():
     assert conn.executed == ["SET LOCAL statement_timeout = 250"]
 
 
+def _as_caller(subject):
+    """Run the block as an HTTP request whose verified token has this subject."""
+    from contextlib import contextmanager
+
+    from mcp.server.auth.middleware.auth_context import auth_context_var
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import AccessToken
+
+    @contextmanager
+    def request():
+        access = AccessToken(token="t", client_id="client-1", subject=subject, scopes=["db:read"])
+        reset = auth_context_var.set(AuthenticatedUser(access))
+        try:
+            yield
+        finally:
+            auth_context_var.reset(reset)
+
+    return request()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "subject, literal",
+    [
+        ("alice@example.test", "E'alice@example.test'"),
+        ("o'brien", "E'o\'\'brien'"),
+        ("a\\' OR true --", "E'a\\\\\'\' OR true --'"),
+        (None, "E''"),  # a token for a client, not a user: the client id is not a user
+    ],
+)
+async def test_fetch_bounded_sets_the_verified_caller_before_the_query(subject, literal):
+    conn = _FakeConn([{"id": 1}])
+    client = PostgresClient(pool=_FakePool(conn), identify_caller=True)
+    with _as_caller(subject):
+        await client.fetch_bounded("SELECT 1", max_rows=10)
+    assert conn.executed[1:] == [f"SET LOCAL mcp.caller = {literal}"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_bounded_off_http_sets_an_empty_caller():
+    conn = _FakeConn([{"id": 1}])
+    client = PostgresClient(pool=_FakePool(conn), identify_caller=True)
+    await client.fetch_bounded("SELECT 1", max_rows=10)
+    assert conn.executed[1:] == ["SET LOCAL mcp.caller = E''"]
+
+
 @pytest.mark.asyncio
 async def test_fetch_bounded_stops_reading_at_the_byte_budget():
     """Each row is 400 bytes; a 1000-byte budget stops after the third row."""
@@ -675,3 +721,122 @@ async def test_integration_not_blocked_same_role_sees_other_sessions_sql(reader_
         await running
     print("not blocked: revoke pg_stat_activity or use one role per caller")
     assert any("pgsa-sentinel-55e1" in r["query"] for r in rows)
+
+
+@pytestmark_integration
+async def test_integration_a_missing_identity_sees_no_rows(reader_pool):
+    """Off HTTP there is no verified caller, with or without identify_caller."""
+    async with reader_pool.acquire() as conn:
+        assert await conn.fetchval("SELECT current_setting('mcp.caller', true)") is None
+    for identify in (False, True):
+        client = PostgresClient(pool=reader_pool, identify_caller=identify)
+        assert await client.fetch_bounded("SELECT * FROM owned_orders", max_rows=10) == ([], False)
+
+
+@pytestmark_integration
+async def test_integration_a_missing_identity_clears_a_session_value():
+    """A value left on the session, here a pool default, must not count as the caller."""
+    import asyncpg
+
+    stale = {"mcp.caller": "alice@example.test"}
+    async with asyncpg.create_pool(dsn=DATABASE_URL, min_size=1, server_settings=stale) as pool:
+        async with pool.acquire() as conn:
+            assert len(await conn.fetch("SELECT * FROM owned_orders")) == 2
+        client = PostgresClient(pool=pool, identify_caller=True)
+        assert await client.fetch_bounded("SELECT * FROM owned_orders", max_rows=10) == ([], False)
+
+
+@pytest_asyncio.fixture
+async def views_of_owned_orders(admin_pool):
+    """Ways to read owned_orders through a superuser's object, for one test."""
+    await admin_pool.execute("""
+        CREATE SCHEMA rls_views;
+        CREATE VIEW rls_views.plain AS SELECT * FROM owned_orders;
+        CREATE VIEW rls_views.invoker WITH (security_invoker = true) AS SELECT * FROM owned_orders;
+        CREATE MATERIALIZED VIEW rls_views.stored AS SELECT * FROM owned_orders;
+        CREATE FUNCTION rls_views.definer() RETURNS SETOF owned_orders LANGUAGE sql STABLE
+            SECURITY DEFINER AS 'SELECT * FROM public.owned_orders';
+        GRANT USAGE ON SCHEMA rls_views TO mcp_reader;
+        GRANT SELECT ON ALL TABLES IN SCHEMA rls_views TO mcp_reader;
+    """)
+    yield
+    await admin_pool.execute("DROP SCHEMA rls_views CASCADE")
+
+
+@pytestmark_integration
+async def test_integration_not_blocked_a_view_skips_the_policy(views_of_owned_orders, reader_pool):
+    """not blocked: a superuser's view or function, unless the view is security_invoker."""
+    client = PostgresClient(pool=reader_pool, identify_caller=True)
+    owners = {}
+    with _as_caller("bob@example.test"):
+        for source in ("owned_orders", "invoker", "plain", "stored", "definer()"):
+            name = source if source == "owned_orders" else f"rls_views.{source}"
+            rows, _ = await client.fetch_bounded(f"SELECT owner FROM {name}", max_rows=10)  # noqa: S608
+            owners[source] = sorted({r["owner"] for r in rows})
+    print("not blocked: make views security_invoker, grant no other view or definer function")
+    bob, everyone = ["bob@example.test"], ["", "alice@example.test", "bob@example.test"]
+    assert owners == {
+        "owned_orders": bob,
+        "invoker": bob,
+        "plain": everyone,
+        "stored": everyone,
+        "definer()": everyone,
+    }
+
+
+@pytest_asyncio.fixture
+async def set_config_revoked(admin_pool):
+    """The optional second layer in examples/row_level_security.sql, for one test."""
+    function = "FUNCTION pg_catalog.set_config(text, text, boolean)"
+    await admin_pool.execute(f"REVOKE EXECUTE ON {function} FROM PUBLIC")
+    yield
+    await admin_pool.execute(f"GRANT EXECUTE ON {function} TO PUBLIC")
+
+
+@pytestmark_integration
+async def test_integration_revoke_stops_set_config_with_validator_bypassed(
+    monkeypatch, set_config_revoked, reader_pool
+):
+    """Second layer on its own: no validator, and the role still cannot change mcp.caller."""
+    import asyncpg
+
+    from mcp_toolkit.servers.database_query import postgres_client
+
+    monkeypatch.setattr(postgres_client, "validate_single_read", lambda sql: None)
+    client = PostgresClient(pool=reader_pool, identify_caller=True)
+    with pytest.raises(asyncpg.InsufficientPrivilegeError, match="set_config"):
+        await client.fetch_bounded(
+            "SELECT set_config('mcp.caller', 'alice@example.test', true)", max_rows=1
+        )
+
+
+@pytestmark_integration
+async def test_integration_not_blocked_set_config_with_validator_bypassed(
+    monkeypatch, reader_pool
+):
+    """not blocked: without the revoke, only the SQL check keeps a caller's identity."""
+    from mcp_toolkit.servers.database_query import postgres_client
+
+    monkeypatch.setattr(postgres_client, "validate_single_read", lambda sql: None)
+    client = PostgresClient(pool=reader_pool, identify_caller=True)
+    rows, _ = await client.fetch_bounded(
+        "WITH s AS MATERIALIZED (SELECT set_config('mcp.caller', 'bob@example.test', true) AS v) "
+        "SELECT v FROM s",
+        max_rows=1,
+    )
+    print("not blocked: revoke set_config, or rely on the SQL check alone")
+    assert rows == [{"v": "bob@example.test"}]
+
+
+@pytestmark_integration
+async def test_integration_revoking_set_config_costs_enum_columns_a_cast(
+    set_config_revoked, reader_pool
+):
+    """asyncpg calls set_config() to look up a type it does not know."""
+    import asyncpg
+
+    client = PostgresClient(pool=reader_pool)
+    with pytest.raises(asyncpg.InsufficientPrivilegeError, match="set_config"):
+        await client.fetch_bounded("SELECT 'calm'::mood AS m", max_rows=1)
+    rows, _ = await client.fetch_bounded("SELECT 'calm'::mood::text AS m", max_rows=1)
+    assert rows == [{"m": "calm"}]
