@@ -21,7 +21,7 @@ uv sync --frozen
 uv run python examples/database_query_usage.py
 ```
 
-It prints one allowed query, the refused one, and proof that nothing was deleted:
+It prints one allowed query, two refused ones, and a count that shows the rows are still there:
 
 ```text
 > SELECT id, name FROM items
@@ -34,13 +34,18 @@ It prints one allowed query, the refused one, and proof that nothing was deleted
 > WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d
 isError: Error executing tool run_sql: Query refused: only one read-only statement is allowed
 
+> DELETE FROM items
+isError: Error executing tool run_sql: Query refused: only one read-only statement is allowed
+
 > SELECT count(*) AS items_left FROM items
 | items_left |
 | --- |
 | 3 |
 ```
 
-Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1714 passed, 43 skipped, 6 xfailed`.
+Postgres would run the first refused statement; SQLite cannot. SQLite would run the second: with the check turned off, [a test](tests/test_readme_output.py) loses all three rows.
+
+Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1720 passed, 43 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -100,7 +105,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1714 passed**, **43 skipped**, **6 xfailed** | 2026-12-24 |
+| Test suite | **1720 passed**, **43 skipped**, **6 xfailed** | 2026-12-28 |
 | Token and scope cases where the answer matches the label | **40 of 45 cases**, **5 known gaps** | 2026-12-23 |
 | SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |
 | Line coverage | **92%**, CI floor **80%** | 2026-12-23 |
@@ -116,7 +121,8 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 - **The SQL check is one layer.** Also connect with a read-only Postgres role. The role is what holds if a query gets past the check.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
 - **Nothing here measures a live model.** There is no attack success rate against a real agent.
-- **Rate limits are per process** unless you pass a Redis-backed limiter.
+- **Rate limits are per process** unless your code passes a Redis-backed limiter. In `mcp-toolkit-db` the call limit works over HTTP only: stdio has none.
+- **`mcp-toolkit-db` does not turn questions into SQL.** It has `run_sql` and `list_tables`. The two question tools exist only from Python code, when you pass an `llm` to `create_server`.
 
 [All decisions, failures and limits](docs/LIMITS.md).
 

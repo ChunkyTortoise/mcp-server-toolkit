@@ -390,6 +390,33 @@ async def test_http_rate_limit_uses_verified_subject_and_spans_hash_it(json_resp
         assert "forged-" not in serialized
 
 
+async def test_a_refused_gateway_call_does_not_use_up_the_rate_limit():
+    """100 calls without the scope leave all 100 a minute for the same caller with it."""
+    async with counted_server(json_response=True) as server:
+
+        async def cancel(bearer, session):
+            response = await server["client"].post(
+                "/mcp",
+                headers=headers(bearer, session),
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "cancel_order", "arguments": {"order_id": "42"}},
+                },
+            )
+            text = response.json()["result"]["content"][0]["text"]
+            return text.removeprefix("Error executing tool cancel_order: ")
+
+        reader, writer = mint(server), mint(server, scope="orders:read orders:write")
+        session = await initialize(server, reader)
+        refused = [await cancel(reader, session) for _ in range(100)]
+        assert set(refused) == {"Forbidden: scope orders:write required"}
+        allowed = [await cancel(writer, session) for _ in range(100)]
+        assert set(allowed) == {"order 42: cancelled (demo only)"}
+        assert await cancel(writer, session) == "Rate limited: retry after 60s"
+
+
 async def test_guarded_tool_uses_the_http_identity_and_ignores_a_token_argument():
     async with counted_server(json_response=True) as server:
         # Valid for the tool's own auth, with the scope the HTTP caller lacks.

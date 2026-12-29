@@ -52,6 +52,9 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- `mcp-toolkit-gateway`: a call refused for its scope no longer uses up the caller's rate limit. Both example tools now use `guarded_tool`, which checks the scope first.
+- `mcp-toolkit-db`: `--help` says that the command has only `run_sql` and `list_tables`, and that stdio has no call limit. Over stdio the server also prints the second point to stderr when it starts.
+- `examples/database_query_usage.py` also tries a plain `DELETE`, which SQLite would run. Before, its only refused statement was one that SQLite rejects by itself, so the row count at the end proved nothing.
 - `database_query`: the schema text sent to the LLM and shown by `list_tables` and `explain_query` no longer says `Estimated rows: 0` for every table. Nothing counts rows, so the line now appears only when `TableInfo.row_count_estimate` is set. Its default is `None` instead of `0`.
 - `A2AAdapter`: a completed task carries the text the tool returned, in `handle_task` and in `stream_task`. It used to carry the printed form of the SDK's result object (`meta=None content=[...]`). Text blocks and embedded text files are joined by newlines, a result with only structured content is given as JSON, and images, audio and links are left out. A result marked as an error, or one that asks for more input, now ends the task as `failed`; before, both ended as `completed`.
 - `InMemorySlidingWindow`: when the table is full, every expired bucket is dropped before a live one is evicted. Before, the search stopped at the least recently used live bucket, so with mixed window lengths a caller still over its limit could be forgotten and allowed again.

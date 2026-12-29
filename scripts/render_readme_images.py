@@ -146,7 +146,7 @@ def pictures() -> dict[str, tuple[str, int, int, int]]:
 
 
 def run_example() -> tuple[str, str, list[str]]:
-    """Run the example; return the refused SQL, the reply, and the SQL its client received."""
+    """Run the example; return its first refusal (SQL, reply) and the SQL its client received."""
     spec = importlib.util.spec_from_file_location("database_query_usage", EXAMPLE)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {EXAMPLE}")
@@ -170,8 +170,8 @@ def run_example() -> tuple[str, str, list[str]]:
     example.MCPTestClient, example.DemoClient = Client, Database
     with contextlib.redirect_stdout(io.StringIO()):
         asyncio.run(example.main())
-    if len(refused) != 1:
-        raise RuntimeError(f"expected one refused query in the example, got {len(refused)}")
+    if not refused:
+        raise RuntimeError("expected a refused query in the example, got none")
     return (*refused[0], reached)
 
 

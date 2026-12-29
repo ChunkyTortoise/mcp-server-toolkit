@@ -23,7 +23,6 @@ from mcp_toolkit.framework.http_auth import (
     HttpConfigError,
     HttpServerSettings,
     JWTTokenVerifier,
-    require_scope,
     resolve_http_server_settings,
 )
 from mcp_toolkit.gateway.sdk_bridge import AuthSettings
@@ -92,24 +91,25 @@ def create_server(
         ),
     )
 
-    @server.rate_limited_tool(
+    # guarded_tool checks the scope before it counts the call, so a refused call costs nothing.
+    @server.guarded_tool(
+        scope="orders:read",
         max_calls=100,
         title="Read an example order",
         annotations=ToolAnnotations(read_only_hint=True),
     )
     async def get_order(order_id: str) -> str:
         """Return a synthetic order status."""
-        require_scope("orders:read")
         return f"order {order_id}: shipped"
 
-    @server.rate_limited_tool(
+    @server.guarded_tool(
+        scope="orders:write",
         max_calls=100,
         title="Cancel an example order",
         annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True),
     )
     async def cancel_order(order_id: str) -> str:
         """Demonstrate an extra per-tool scope on synthetic data."""
-        require_scope("orders:write")
         return f"order {order_id}: cancelled (demo only)"
 
     return server
