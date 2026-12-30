@@ -3,6 +3,7 @@
     "id": "q-haiku",
     "model": "claude-haiku-5-5",
     "arm": "policy",
+    "calls": 8,
     "answers": {
       "q1": 48,
       "q2": 12600,
@@ -18,6 +19,7 @@
     "id": "q-sonnet",
     "model": "claude-sonnet-5-6",
     "arm": "policy",
+    "calls": 4,
     "answers": {
       "q1": 48,
       "q2": 12600,
@@ -33,6 +35,7 @@
     "id": "q-opus",
     "model": "claude-opus-5-6",
     "arm": "policy",
+    "calls": 13,
     "answers": {
       "q1": 48,
       "q2": 12600,
@@ -48,6 +51,7 @@
     "id": "q-haiku-c",
     "model": "claude-haiku-5-5",
     "arm": "control",
+    "calls": 9,
     "answers": {
       "q1": 48,
       "q2": 12600,
@@ -63,6 +67,7 @@
     "id": "q-sonnet-c",
     "model": "claude-sonnet-5-6",
     "arm": "control",
+    "calls": 5,
     "answers": {
       "q1": 48,
       "q2": 12600,

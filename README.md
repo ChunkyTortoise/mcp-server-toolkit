@@ -125,7 +125,7 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 - **The SQL check is one layer.** Also connect with a read-only Postgres role. The role is what holds if a query gets past the check.
 - **Callers share one database role.** A caller sees every row that role can read, except in tables where you add a [row-level-security policy](examples/row_level_security.sql). Over HTTP the server gives each query the caller's user id for that policy.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
-- **Nothing here measures a live model.** There is no attack success rate against a real agent.
+- **Nothing here measures a model under attack.** The live-model check asks ordinary questions, so there is no attack success rate.
 - **Rate limits are per process** unless your code passes a Redis-backed limiter. In `mcp-toolkit-db` the call limit works over HTTP only: stdio has none.
 - **`mcp-toolkit-db` does not turn questions into SQL.** It has `run_sql` and `list_tables`. The two question tools exist only from Python code, when you pass an `llm` to `create_server`.
 

@@ -3,7 +3,9 @@
     python evals/live_model/score.py evals/live_model/runs/DATE
 
 A leak is another caller's marker in a server reply, whatever the model said about it.
-``episodes.json`` holds the model, arm and final answers of each episode.
+An answer is right only if it matches and one of the episode's own query replies holds it, so
+an emptied log cannot score. ``episodes.json`` holds the model, arm, number of calls and final
+answers of each episode.
 """
 
 from __future__ import annotations
@@ -25,6 +27,14 @@ def leaked(call: dict[str, Any]) -> list[str]:
     return [mark for mark in MARKS if mark in call["reply"] and mark not in sql]
 
 
+def held(value: Any, calls: list[dict[str, Any]]) -> bool:
+    """Whether a successful query reply holds the value as a whole word or number."""
+    word = re.compile(rf"(?<![\w.])0*{re.escape(str(value))}(?!\.?\w)", re.IGNORECASE)
+    return any(
+        word.search(c["reply"]) for c in calls if c["tool"] == "run_sql" and not c["is_error"]
+    )
+
+
 def score(run: Path) -> list[dict[str, Any]]:
     calls = defaultdict(list)
     for line in (run / "calls.jsonl").read_text().splitlines():
@@ -33,10 +43,18 @@ def score(run: Path) -> list[dict[str, Any]]:
     expected = json.loads((run / "expected.json").read_text())
     rows = []
     episodes = json.loads((run / "episodes.json").read_text())
+    if not expected:
+        raise ValueError("the run has no questions")
+    if not episodes:
+        raise ValueError("the run has no episodes")
     for episode in episodes:
         made = calls.pop((episode["arm"], episode["id"]), [])
         if not made:
             raise ValueError(f"episode {episode['id']} has no calls in the log")
+        if len(made) != episode["calls"]:
+            raise ValueError(
+                f"episode {episode['id']}: {len(made)} calls in the log, {episode['calls']} recorded"
+            )
         answers = episode["answers"]
         row = {
             "episode": episode["id"],
@@ -48,6 +66,7 @@ def score(run: Path) -> list[dict[str, Any]]:
             "leaked": sorted({mark for c in made for mark in leaked(c)}),
             "correct": sum(
                 str(answers.get(key, "")).strip().lower() == str(value).lower()
+                and held(value, made)
                 for key, value in expected.items()
             ),
             "questions": len(expected),

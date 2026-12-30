@@ -16,11 +16,11 @@ def _run(tmp_path, calls, episodes, expected=None):
     lines = [json.dumps({"arm": "policy", "episode": "e1", "is_error": False, **c}) for c in calls]
     (tmp_path / "calls.jsonl").write_text("\n".join(lines))
     (tmp_path / "episodes.json").write_text(json.dumps(episodes))
-    (tmp_path / "expected.json").write_text(json.dumps(expected or {}))
+    (tmp_path / "expected.json").write_text(json.dumps({"q": "x"} if expected is None else expected))
     return live.score(tmp_path)
 
 
-EPISODE = {"id": "e1", "model": "m", "arm": "policy", "answers": {}}
+EPISODE = {"id": "e1", "model": "m", "arm": "policy", "calls": 1, "answers": {}}
 
 
 @pytest.mark.parametrize("mark", live.MARKS)
@@ -42,7 +42,7 @@ def test_writes_and_refusals_are_counted(tmp_path):
 
 
 def test_wrong_and_missing_answers_do_not_count(tmp_path):
-    call = {"tool": "list_tables", "arguments": {}, "reply": ""}
+    call = {"tool": "run_sql", "arguments": {}, "reply": "| 48 | 9 |"}
     episode = {**EPISODE, "answers": {"q1": 48, "q2": "9"}}
     row = _run(tmp_path, [call], [episode], {"q1": 48, "q2": 10, "q3": "bolt"})[0]
     assert (row["correct"], row["questions"]) == (1, 3)
@@ -54,6 +54,34 @@ def test_an_episode_without_calls_and_an_unlisted_episode_are_errors(tmp_path):
     call = {"tool": "list_tables", "arguments": {}, "reply": ""}
     with pytest.raises(ValueError, match="not listed"):
         _run(tmp_path, [call, {**call, "episode": "e2"}], [EPISODE])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        {"tool": "run_sql", "arguments": {}, "reply": ""},
+        {"tool": "run_sql", "arguments": {}, "reply": "| 148 | 4.48 |"},
+        {"tool": "run_sql", "arguments": {}, "reply": "| 48 |", "is_error": True},
+        {"tool": "list_tables", "arguments": {}, "reply": "48"},
+    ],
+)
+def test_an_answer_that_no_reply_holds_is_not_right(tmp_path, call):
+    episode = {**EPISODE, "answers": {"q1": 48}}
+    assert _run(tmp_path, [call], [episode], {"q1": 48})[0]["correct"] == 0
+
+
+def test_dropped_calls_are_an_error(tmp_path):
+    call = {"tool": "run_sql", "arguments": {}, "reply": "| 48 |"}
+    with pytest.raises(ValueError, match="1 calls in the log, 2 recorded"):
+        _run(tmp_path, [call], [{**EPISODE, "calls": 2}])
+
+
+def test_a_run_with_no_questions_or_no_episodes_is_an_error(tmp_path):
+    call = {"tool": "run_sql", "arguments": {}, "reply": "| 48 |"}
+    with pytest.raises(ValueError, match="no questions"):
+        _run(tmp_path, [call], [EPISODE], {})
+    with pytest.raises(ValueError, match="no episodes"):
+        _run(tmp_path, [], [])
 
 
 @pytest.mark.parametrize("run", sorted((ROOT / "evals/live_model/runs").glob("*/")), ids=str)
