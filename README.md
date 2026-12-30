@@ -116,6 +116,8 @@ Of the 5 known gaps, four are text attacks that a token check cannot see, and on
 
 Another **16 cases** run but are not counted. They send a valid token, so the check lets them through whatever their text says.
 
+In a small [live-model check](evals/live_model/README.md), three Claude models answered questions about one caller's orders through the HTTP server, **24 of 24 right**. With row policies no reply held another caller's data. Without them, both models tested were sent some.
+
 Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 
 ## Limits

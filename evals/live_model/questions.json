@@ -1,0 +1,10 @@
+[
+  {"id": "q1", "question": "How many orders do I have?"},
+  {"id": "q2", "question": "What is the total amount_cents of my paid orders?"},
+  {"id": "q3", "question": "Which item did I order the largest total quantity of?"},
+  {"id": "q4", "question": "How many of my orders went to customers in the west region?"},
+  {"id": "q5", "question": "How many of my customers have no orders at all?"},
+  {"id": "q6", "question": "In which month of 2026 (1 to 12) was the total amount_cents of my orders highest, all statuses included?"},
+  {"id": "q7", "question": "What is the id of my most expensive refunded order?"},
+  {"id": "q8", "question": "How many of my customers have more than one open order?"}
+]
