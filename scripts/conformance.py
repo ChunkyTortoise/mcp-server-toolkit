@@ -3,9 +3,10 @@
     python scripts/conformance.py            # both spec revisions, needs node and npx
     python scripts/conformance.py --write    # also rewrite docs/assets/conformance.txt
 
-Only scenarios that go through code in this library run: transport, sessions, tool results,
-errors, progress and caching headers. Resources, prompts, sampling, elicitation and tasks are
-the SDK's, and tests/conformance/server.py does not implement them.
+A chosen set of scenarios runs: transport, sessions, tool results, errors, progress and caching
+headers. Resources, prompts, sampling, elicitation and tasks are the SDK's, and
+tests/conformance/server.py does not implement them. Four more tool and transport scenarios are
+left out and do not pass against that server: see NOT_RUN.
 """
 
 from __future__ import annotations
@@ -13,11 +14,13 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -40,10 +43,27 @@ SHARED = [
     "server-sse-multiple-streams",
     "dns-rebinding-protection",
 ]
+# Tool and transport scenarios left out. The first three need diagnostic tools or logging that
+# tests/conformance/server.py does not have; why the last one fails has not been traced.
+NOT_RUN = [
+    "json-schema-2020-12",
+    "http-custom-header-server-validation",
+    "tools-call-with-logging",
+    "server-sse-polling",
+]
 PASSED = re.compile(r"Passed: (\d+)/(\d+), \d+ failed")
 # How the suite marks a check that did not pass: excused by the baseline, or not.
 EXCUSED = re.compile(r"^  ~ (\S+)$", re.MULTILINE)
 REFUSED = re.compile(r"^  \u2717 (\S+)$", re.MULTILINE)
+
+
+def refuse_used_port() -> None:
+    """Stop if something already listens: the suite would test that server, not ours."""
+    address = urllib.parse.urlsplit(URL)
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex((address.hostname, address.port)) == 0:
+            sys.exit(f"port {address.port} is already in use")
 
 
 def wait_for_server(server: subprocess.Popen) -> None:
@@ -84,6 +104,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
+    refuse_used_port()
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     server = subprocess.Popen(
         [sys.executable, str(ROOT / "tests/conformance/server.py")],

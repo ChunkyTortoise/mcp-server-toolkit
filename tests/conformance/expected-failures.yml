@@ -1,6 +1,6 @@
 # Checks of the official suite that this server is expected not to pass, one per line. The
-# suite counts a warning as a failure here, and exits 1 when a listed check starts to pass,
-# so the list cannot go stale.
+# suite counts a warning as a failure here, and exits 1 when a listed check starts to pass.
+# It does not notice a listed check that was renamed or skipped.
 server:
   # Both call a diagnostic tool, test_missing_capability, that asks the client for sampling.
   # This library has no such feature.

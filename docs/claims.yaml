@@ -508,4 +508,4 @@ claims:
     date: "2026-12-29"
     status: verified
     scope: >-
-      13 scenarios on each of two spec revisions, against tests/conformance/server.py. Four checks of the server-stateless scenario do not pass and are excused by name in tests/conformance/expected-failures.yml. Scenarios for resources, prompts, sampling and elicitation test the SDK and are not run. CI does not run the suite; it checks this saved output.
+      13 scenarios on each of two spec revisions, against tests/conformance/server.py. Four checks of the server-stateless scenario do not pass and are excused by name in tests/conformance/expected-failures.yml. Scenarios for resources, prompts, sampling and elicitation test the SDK and are not run. Four more tool and transport scenarios (NOT_RUN in scripts/conformance.py) are also not run, and do not pass against that server. CI does not run the suite; it checks this saved output.
