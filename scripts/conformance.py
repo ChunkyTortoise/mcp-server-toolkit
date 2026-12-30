@@ -1,10 +1,14 @@
-"""Run the official MCP conformance suite against this library's decorators and bearer checks.
+"""Run the official MCP conformance suite against guarded and traced tools and the bearer check.
 
     python scripts/conformance.py            # both spec revisions, needs node and npx
-    python scripts/conformance.py --write    # also rewrite docs/assets/conformance.txt
+    python scripts/conformance.py --json     # plain JSON replies, as the shipped servers send
+    python scripts/conformance.py --write    # also rewrite the report in docs/assets
+
+Without --json the server streams its replies. With it, a call gets one JSON reply that has no
+room for progress messages, so tools-call-with-progress is refused on both revisions.
 
 A chosen set of scenarios runs: transport, sessions, tool results, errors, progress and caching
-headers. Resources, prompts, sampling, elicitation and tasks are the SDK's, and
+headers. Resources, prompts, completion, logging, sampling, elicitation and tasks are the SDK's, and
 tests/conformance/server.py does not implement them. Four more tool and transport scenarios are
 left out and do not pass against that server: see NOT_RUN.
 """
@@ -51,6 +55,8 @@ NOT_RUN = [
     "tools-call-with-logging",
     "server-sse-polling",
 ]
+# What the suite refuses with --json, by design of that mode.
+JSON_REFUSED = {"tools-call-with-progress"}
 PASSED = re.compile(r"Passed: (\d+)/(\d+), \d+ failed")
 # How the suite marks a check that did not pass: excused by the baseline, or not.
 EXCUSED = re.compile(r"^  ~ (\S+)$", re.MULTILINE)
@@ -100,35 +106,48 @@ def run(revision: str, scenario: str, output_dir: str) -> tuple[bool, str]:
     return accepted, line if accepted else f"{line}\n    REFUSED (exit {done.returncode})"
 
 
+def as_expected(refused: set[str], json_response: bool) -> bool:
+    """Whether exactly the scenarios known to fail in this mode were refused."""
+    return refused == (JSON_REFUSED if json_response else set())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     refuse_used_port()
+    mode = ["--json"] if args.json else []
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     server = subprocess.Popen(
-        [sys.executable, str(ROOT / "tests/conformance/server.py")],
+        [sys.executable, str(ROOT / "tests/conformance/server.py"), *mode],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     results = []
+    refused = {revision: set() for revision in REVISIONS}
     try:
         wait_for_server(server)
         with tempfile.TemporaryDirectory() as output_dir:
             for revision, own in REVISIONS.items():
                 for scenario in [*own, *SHARED]:
                     results.append(run(revision, scenario, output_dir))
+                    accepted, line = results[-1]
+                    if not accepted:  # a crash is not the refusal we know
+                        refused[revision].add(line if "NO RESULT" in line else scenario)
                     print(results[-1][1], flush=True)
     finally:
         server.terminate()
         server.wait(10)
-    ok = all(accepted for accepted, _ in results)
+    ok = all(as_expected(names, args.json) for names in refused.values())
     summary = f"{sum(a for a, _ in results)} of {len(results)} scenarios accepted"
     print(summary)
     if args.write and ok:
-        report = [f"{SUITE}, python scripts/conformance.py", *(line for _, line in results)]
-        (ROOT / "docs/assets/conformance.txt").write_text("\n".join([*report, summary]) + "\n")
+        command = " ".join(["python scripts/conformance.py", *mode])
+        report = [f"{SUITE}, {command}", *(line for _, line in results)]
+        name = "conformance-json.txt" if args.json else "conformance.txt"
+        (ROOT / "docs/assets" / name).write_text("\n".join([*report, summary]) + "\n")
     return 0 if ok else 1
 
 

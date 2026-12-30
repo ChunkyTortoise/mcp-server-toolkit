@@ -23,3 +23,18 @@ def test_a_port_in_use_stops_the_run_before_any_scenario(monkeypatch):
         with pytest.raises(SystemExit, match="already in use"):
             conformance.main()
     assert ran == []
+
+
+@pytest.mark.parametrize(
+    "refused, json_response, ok",
+    [
+        ([], False, True),
+        (["tools-call-with-progress"], False, False),
+        (["tools-call-with-progress"], True, True),
+        ([], True, False),
+        (["tools-call-with-progress", "ping"], True, False),
+    ],
+)
+def test_only_the_known_refusals_are_as_expected(refused, json_response, ok):
+    """A scenario that starts to pass, or a new refusal, must not go unnoticed."""
+    assert conformance.as_expected(set(refused), json_response) is ok
