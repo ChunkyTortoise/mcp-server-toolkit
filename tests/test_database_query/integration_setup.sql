@@ -12,8 +12,12 @@
 --   3. Never GRANT EXECUTE on a SECURITY DEFINER function to the read-only role: it
 --      runs with its owner's privileges and can read tables the role cannot.
 --   4. Set default_transaction_read_only = on and a statement_timeout on the role.
---   5. Sessions of one role see each other's SQL text in pg_stat_activity. Give each
---      caller its own role, or revoke SELECT on pg_stat_activity for the role.
+--   5. Sessions of one role can see each other's SQL text in the server statistics. Set
+--      track_activities = off on the role, as a superuser (examples/row_level_security.sql,
+--      run below, does it), or give each caller its own role. Revoking SELECT on
+--      pg_stat_activity is not enough: PUBLIC holds that grant, and two functions return the
+--      same text. If pg_stat_statements is installed, revoke its view and its function from
+--      PUBLIC: it keeps statement text whatever track_activities says.
 --
 -- The password below is a throwaway CI literal, not a secret.
 
