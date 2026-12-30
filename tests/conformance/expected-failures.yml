@@ -1,0 +1,12 @@
+# Checks of the official suite that this server is expected not to pass, one per line. The
+# suite counts a warning as a failure here, and exits 1 when a listed check starts to pass.
+# It does not notice a listed check that was renamed or skipped.
+server:
+  # Both call a diagnostic tool, test_missing_capability, that asks the client for sampling.
+  # This library has no such feature.
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+  # Warnings: both call a diagnostic tool that changes the list while the server runs. This
+  # library registers its tools at start and has no such tool.
+  - server-stateless:sep-2575-server-sends-prompts-list-changed-on-subscription
+  - server-stateless:sep-2575-server-sends-tools-list-changed-on-subscription

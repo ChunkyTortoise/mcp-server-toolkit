@@ -33,6 +33,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.framework.http_auth import (
     HttpConfigError,
@@ -217,7 +218,9 @@ def create_server(
             if closer is not None:
                 await closer()
 
-    server = EnhancedMCP("database-query", lifespan=lifespan, **_auth_kwargs(settings))
+    server = EnhancedMCP(
+        "database-query", version=__version__, lifespan=lifespan, **_auth_kwargs(settings)
+    )
     inspector = SchemaInspector(db=db_client)
     schema_cache: list[DatabaseSchema] = []
 

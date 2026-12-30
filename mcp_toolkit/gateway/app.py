@@ -16,6 +16,7 @@ from typing import Any
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.auth import check_hs256_secret
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.framework.errors import missing_extra
@@ -77,6 +78,7 @@ def create_server(
     resource = settings.resource_url
     server = EnhancedMCP(
         "orders-http",
+        version=__version__,
         token_verifier=JWTTokenVerifier(
             secret=secret, jwks_uri=jwks_uri, audience=resource, issuer=settings.issuer
         ),

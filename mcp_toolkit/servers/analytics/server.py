@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.servers.analytics.chart_generator import ChartConfig, ChartGenerator
 
-mcp = EnhancedMCP("analytics")
+mcp = EnhancedMCP("analytics", version=__version__)
 
 _chart_generator = ChartGenerator()
 

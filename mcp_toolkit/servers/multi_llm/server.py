@@ -8,6 +8,7 @@ import os
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.servers.multi_llm.models import LLMResponse, ProviderName
 from mcp_toolkit.servers.multi_llm.providers import (
@@ -19,7 +20,7 @@ from mcp_toolkit.servers.multi_llm.router import BEST_PRIORITY, CHEAP_PRIORITY
 
 logger = logging.getLogger(__name__)
 
-mcp = EnhancedMCP("multi-llm")
+mcp = EnhancedMCP("multi-llm", version=__version__)
 
 _providers: dict[ProviderName, LLMProvider] = {}
 
