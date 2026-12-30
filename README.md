@@ -45,7 +45,7 @@ isError: Error executing tool run_sql: Query refused: only one read-only stateme
 
 Postgres would run the first refused statement; SQLite cannot. SQLite would run the second: with the check turned off, [a test](tests/test_readme_output.py) loses all three rows.
 
-Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1726 passed, 72 skipped, 6 xfailed`.
+Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1740 passed, 72 skipped, 6 xfailed`.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -105,7 +105,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1726 passed**, **72 skipped**, **6 xfailed** | 2026-12-29 |
+| Test suite | **1740 passed**, **72 skipped**, **6 xfailed** | 2026-12-29 |
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
 | SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |

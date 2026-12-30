@@ -11,7 +11,7 @@ pytest.importorskip("sqlglot")
 from mcp_toolkit.framework.testing import MCPTestClient
 from mcp_toolkit.servers.database_query import server as db_server
 from mcp_toolkit.servers.database_query.server import DatabaseServerSettings, create_server
-from mcp_toolkit.servers.database_query.sql_generator import MockLLMProvider
+from mcp_toolkit.servers.database_query.sql_generator import MockLLMProvider, SQLGenerator
 
 NL_TOOLS = {"query_database", "explain_query"}
 BASE_TOOLS = {"run_sql", "list_tables"}
@@ -526,6 +526,69 @@ class TestSqlCheckingUnavailable:
         result = await configured_server.call_tool_result(tool, {"question": "how many users"})
         assert result.is_error
         assert "SQL checking is unavailable" in result.content[0].text
+
+
+class TestGeneratedSqlMeetsTheRunSqlPolicy:
+    """SQL that run_sql refuses is never shown as valid, and SQL it takes is shown as checked."""
+
+    CASES = [
+        pytest.param("SELECT 1; SELECT 2", False, id="two-reads"),
+        pytest.param("```sql\nSELECT 1; SELECT 2\n```", False, id="fenced-two-reads"),
+        pytest.param("EXPLAIN SELECT 1; SELECT 2", False, id="explain-then-read"),
+        pytest.param("SELECT 1; DELETE FROM users", False, id="write-after-read"),
+        pytest.param("EXPLAIN ANALYZE SELECT 1", False, id="explain-analyze"),
+        pytest.param("", False, id="empty"),
+        pytest.param("-- no query fits", False, id="comment-only"),
+        pytest.param("SELECT id FROM users;", True, id="trailing-semicolon"),
+        pytest.param("SELECT id FROM users;;", True, id="two-trailing-semicolons"),
+        pytest.param("SELECT 'a; b' AS note", True, id="semicolon-in-a-string"),
+        pytest.param("```sql\nSELECT id FROM users;\n```", True, id="fenced-read"),
+        pytest.param("WITH t AS (SELECT 1 AS n) SELECT n FROM t", True, id="read-only-cte"),
+        pytest.param("EXPLAIN SELECT id FROM users", True, id="explain"),
+    ]
+
+    @staticmethod
+    async def _call(mock_db, tool, arguments, reply):
+        """The tool's result and the statements it sent to be run."""
+        ran = []
+
+        async def fetch_bounded(sql, max_rows):
+            ran.append(sql)
+            return [{"n": 1}], False
+
+        mock_db.fetch_bounded = fetch_bounded
+        llm = MockLLMProvider({"question": reply})
+        client = MCPTestClient(create_server(DatabaseServerSettings(), mock_db, llm=llm))
+        return await client.call_tool_result(tool, arguments), ran
+
+    @pytest.mark.parametrize(("reply", "allowed"), CASES)
+    async def test_show_sql_and_run_sql_give_the_same_verdict(self, mock_db, reply, allowed):
+        sql = SQLGenerator.clean_sql(reply)
+        run, ran = await self._call(mock_db, "run_sql", {"sql": sql}, reply)
+        assert ran == ([sql] if allowed else [])
+        shown, ran = await self._call(mock_db, "explain_query", {"question": "a question"}, reply)
+        assert ran == []
+        assert all("information_schema" in query for query in mock_db.queries)
+        assert (not run.is_error, not shown.is_error) == (allowed, allowed)
+        text = shown.content[0].text
+        if allowed:
+            assert f"```sql\n{sql}\n```" in text
+        else:
+            assert text.endswith("Generated SQL was refused by the read-only policy")
+
+    async def test_without_sqlglot_neither_tool_gives_a_verdict(self, mock_db, monkeypatch):
+        import sys
+
+        monkeypatch.setitem(sys.modules, "sqlglot", None)
+        reply = "SELECT 1; SELECT 2"
+        for tool, arguments in (
+            ("run_sql", {"sql": reply}),
+            ("explain_query", {"question": "a question"}),
+        ):
+            result, ran = await self._call(mock_db, tool, arguments, reply)
+            assert result.is_error and ran == []
+            assert "SQL checking is unavailable" in result.content[0].text
+            assert "refused" not in result.content[0].text
 
 
 class _OneRow:
