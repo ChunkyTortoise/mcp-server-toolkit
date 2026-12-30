@@ -42,13 +42,21 @@ with the verified `sub` before each query, in the same read-only transaction.
   in the database. It is optional because asyncpg calls that function to look up types it
   does not know, so columns with an enum, a composite or some arrays then need a cast.
 - `fetch` and `vector_search` do not set the caller, so a policy shows them no rows.
-- The `sub` appears for a moment in `pg_stat_activity`, where sessions of the same role can
-  read it. They could already read each other's SQL there.
+- The `sub` appears in the server statistics (`pg_stat_activity`), which Postgres shows to
+  every session of the same role, like the rest of their SQL. The SQL check refuses the views
+  and functions that show it. In the database, `ALTER ROLE mcp_reader SET track_activities = off`,
+  run by a superuser, hides it. Revoking `SELECT` on the view does not: `PUBLIC` holds that
+  grant, and two functions return the same text. The setting does not cover the
+  `pg_stat_statements` extension, whose view and function need a revoke from `PUBLIC`.
+- A pooled connection keeps the text of earlier queries in `pg_prepared_statements`, literals
+  included, without the `sub`. The SQL check refuses that view. A pool made with
+  `statement_cache_size=0` keeps no such text.
 
 ## Checks
 
 [`test_database_http.py`](../../tests/test_database_http.py) sends two tokens to one server on
 Postgres 16: own rows only, one pooled connection, concurrent calls, and SQL that tries to
 change the setting. [`test_postgres_client.py`](../../tests/test_database_query/test_postgres_client.py)
-covers a missing identity, a stale session value, views over the table, and the revoke, with
-and without it.
+covers a missing identity, a stale session value, views over the table, the `set_config()`
+revoke, with and without it, `track_activities`, on and off, and
+earlier queries on a pooled connection.

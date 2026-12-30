@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
 
-pytest.importorskip("sqlglot")
+sqlglot = pytest.importorskip("sqlglot")
 
 from mcp_toolkit.servers.database_query import postgres_client, schema_inspector, sql_safety
 from mcp_toolkit.servers.database_query.postgres_client import PostgresClient
 from mcp_toolkit.servers.database_query.sql_generator import MockLLMProvider, SQLGenerator
 from mcp_toolkit.servers.database_query.sql_safety import (
     _DENIED_FUNCTIONS,
+    _SESSION_SQL_NAMES,
     validate_identifier,
     validate_read_only,
 )
@@ -276,4 +278,300 @@ def test_unicode_escaped_identifier_forms_are_refused(sql):
     ],
 )
 def test_unicode_lookalikes_stay_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# Statement text that sqlglot keeps as one string token
+# ---------------------------------------------------------------------------
+
+
+def _command_words():
+    tokenizer = sqlglot.Dialect.get_or_raise("postgres").tokenizer_class
+    return sorted(w for w, kind in tokenizer.KEYWORDS.items() if kind in tokenizer.COMMANDS)
+
+
+@pytest.mark.parametrize("word", _command_words())
+@pytest.mark.parametrize(
+    "form",
+    [
+        "SELECT * FROM items begin {} (SELECT nextval('s'))",
+        "SELECT * FROM items AS begin\n{}/**/(SELECT nextval('s'))",
+        "EXPLAIN SELECT * FROM items begin {} (SELECT nextval('s'))",
+        "SELECT 1; SELECT * FROM items begin {} (SELECT nextval('s'))",
+    ],
+)
+def test_folded_statement_text_is_refused_after_every_command_word(word, form):
+    for spelled in (word, word.lower()):
+        with pytest.raises(ValueError, match=f"Read-only mode: '{word}' here"):
+            validate_read_only(form.format(spelled))
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "EXPLAIN SELECT 'a' FROM items",
+        "SELECT 1; EXPLAIN SELECT 1",
+        "SELECT id FROM items begin",
+        "SELECT id FROM items FETCH FIRST 5 ROWS ONLY",
+        "SELECT id FROM items WHERE name = 'FETCH' FETCH FIRST ROW ONLY",
+        "SELECT show, release FROM items WHERE show = 'x' AND release LIKE 'y'",
+    ],
+)
+def test_command_words_that_fold_nothing_stay_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# A string continued on the next line after an escape string
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Postgres ends the second part at its third quote and runs the call after it.
+        "SELECT interval E'1 day'\n'\\'' , nextval('s') --'",
+        "SELECT interval e'1 day'\n'\\'' , nextval('s') --'",
+        "SELECT interval E'1 day'\r'\\'' , nextval('s') --'",
+        "SELECT interval E'1 day' -- note\n'\\'' , nextval('s') --'",
+        "SELECT interval E'1 day'\n-- note\n  '\\'' , nextval('s') --'",
+        "EXPLAIN SELECT interval E'1 day'\n'\\'' , nextval('s') --'",
+        "SELECT 1; SELECT interval E'1 day'\n'\\'' , nextval('s') --'",
+        # Harmless, and refused too: the check does not look inside the second part.
+        "SELECT E'a'\n'b'",
+        "SELECT id FROM items WHERE name = E'a'\n'b'",
+    ],
+)
+def test_string_continued_after_an_escape_string_is_refused(sql):
+    with pytest.raises(ValueError, match="Read-only mode: a string right after an E'...' string"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT E'a\\'b', 'c'",
+        "SELECT E'a' || 'b'",
+        "SELECT E'a', E'b'",
+        "SELECT id FROM items WHERE name IN (E'a',\n'b')",
+        "SELECT interval E'1 day'",
+        "SELECT interval '1' day, 'b'",
+        "SELECT 'E''a'' b', 'c'",
+        "SELECT id FROM items -- E'a'\nWHERE name = 'b'",
+    ],
+)
+def test_escape_strings_that_are_not_continued_stay_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# Text that Postgres and sqlglot split differently
+# ---------------------------------------------------------------------------
+
+_CALL = "set_config($$mcp.caller$$, $$bob$$, true)"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Postgres nests the second /* and ends the comment later than sqlglot does.
+        f"SELECT /*/**/ '*/ {_CALL} --'",
+        # An operator ends where a comment starts, so #-- is # and a comment.
+        f"SELECT 1 #--'\n 2, {_CALL} --'",
+        # To Postgres every non-ASCII character, a space too, is part of a name.
+        f"SELECT not\u00a0$$, {_CALL.replace('$$', chr(39))} FROM (SELECT true AS \"not\u00a0$$\") t --\"",
+        f"SELECT not\u2028$$, {_CALL.replace('$$', chr(39))} FROM (SELECT true AS \"not\u2028$$\") t --\"",
+        "SELECT id\u00a0FROM items",
+        # The same gaps after EXPLAIN, and with a semicolon that only one of the two sees.
+        f"EXPLAIN SELECT /*/**/ '*/ {_CALL} --'",
+        f"EXPLAIN SELECT 1 #--'\n 2, {_CALL} --'",
+        f"EXPLAIN SELECT /*/**/ ';*/ {_CALL} --'",
+        f"SELECT 1; SELECT 1 #--'\n 2, {_CALL} --'",
+    ],
+)
+def test_text_that_postgres_splits_differently_is_refused(sql):
+    with pytest.raises(ValueError, match="Read-only mode: text that Postgres and sqlglot read"):
+        validate_read_only(sql)
+
+
+def test_a_parameter_is_never_the_start_of_a_dollar_quote():
+    # sqlglot 30.40 reads this as Postgres does, so the function list refuses it there.
+    sql = "SELECT $1::int+$1, set_config('mcp.caller', 'bob', true) --$1::int+$"
+    with pytest.raises(ValueError, match="Read-only mode:"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'a'\n'b'",
+        "SELECT 'a' -- note\n  'b''c' AS x",
+        "SELECT /* one /* two */ still one */ 1",
+        "SELECT /* it's */ 'a' /* \" */ -- don't\n, \"b\"\"c\" FROM items",
+        "SELECT /*+ hint */ 1",
+        "SELECT N'a', B'01', X'1F', U&'d\\0061t', E'a\\\\', $$it's$$, $t$ $$ $t$",
+        "SELECT 'C:\\', 'b'",
+        "SELECT a$1, _b, \u00e9t\u00e9, \"\u540d \u00a0\" FROM items WHERE id = $1 AND n = $2::int",
+        "SELECT 'a\u00a0b', 1 -- \u00a0\u2028",
+        "SELECT 1e5, 1.5E-3, .5, 1., 0x1F, 1_000, -1, - -1",
+        "SELECT 1.E-3, 1.e5, 1.e+5, 1.",
+        'SELECT 1"a", $1"b"',
+        "SELECT j->'a'->>'b', j #>> '{a,b}', j @> '{}', j ? 'k', a || b, a[1:2], c::text FROM t",
+        "SELECT a !~* 'x', ~b, @ c, a <-> b, |/ 4, a # b FROM t",
+        "SELECT g, count(*) FROM t GROUP\n BY g ORDER  BY g",
+        "SELECT ts AT TIME ZONE 'UTC', timestamp with time zone '2026-01-01' FROM t",
+        "SELECT 1 AS \"set_config('a')\", '--', '/*', '$$' ; ",
+        "EXPLAIN (COSTS OFF) SELECT 'a;b', $$;$$ /* ; */ FROM t; SELECT 'c' -- ;",
+        "-- it's\r\nSELECT 'a',\r\n\t'b'\r\n",
+        "SELECT \U0001f600, '\U0001f600', b FROM t",
+    ],
+)
+def test_text_that_both_split_the_same_way_stays_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# Calls that sqlglot reads as something else
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # sqlglot reads a parameter, and a table with an alias, where Postgres runs a call.
+        "SELECT @nextval(a) FROM (SELECT 'sq'::regclass a) t",
+        "SELECT 1 join limit nextval(16384)",
+        "SELECT 1 join lateral offset nextval(16384)",
+        'SELECT 1 join limit "nextval" /* note */ (16384)',
+        "SELECT 1 join limit NextVal\n(16384)",
+        "EXPLAIN SELECT 1 join limit nextval(16384)",
+        # Harmless, and refused too: the check does not tell a list of columns from a call.
+        "WITH nextval(a) AS (SELECT 1) SELECT a FROM nextval",
+    ],
+)
+def test_a_denied_name_before_a_parenthesis_is_refused_wherever_it_stands(sql):
+    with pytest.raises(ValueError, match="Read-only mode: function 'nextval'"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT nextval, (a) FROM t",
+        "SELECT nextval FROM t WHERE (a = 1)",
+        "SELECT count(*), 'nextval(1)' FROM t",
+        "SELECT a -- nextval\n, (b) FROM t",
+    ],
+)
+def test_a_denied_name_that_is_not_called_stays_allowed(sql):
+    validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "EXPLAIN EXPLAIN SELECT 1",
+        "EXPLAIN (COSTS OFF) explain SELECT 1",
+        "EXPLAIN /* note */ EXPLAIN SELECT 1",
+        "SELECT 1; EXPLAIN VERBOSE EXPLAIN SELECT 1",
+        "EXPLAIN " * 100 + "SELECT " + ", ".join(["1"] * 5_000),
+    ],
+    ids=["two", "options", "comment", "second", "many"],
+)
+def test_explain_of_an_explain_is_refused(sql):
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match="Read-only mode: EXPLAIN of an EXPLAIN"):
+        validate_read_only(sql)
+    assert time.perf_counter() - start < 2
+
+
+# ---------------------------------------------------------------------------
+# Views and functions that show the SQL text of other sessions
+# ---------------------------------------------------------------------------
+
+
+def test_session_sql_names_are_the_ones_the_catalog_has():
+    """Read from the Postgres 16, 17 and 18 catalogs and the pg_stat_statements extension."""
+    assert _SESSION_SQL_NAMES == {
+        "pg_stat_activity",
+        "pg_stat_get_activity",
+        "pg_stat_get_backend_activity",
+        "pg_stat_statements",
+        "pg_prepared_statements",
+        "pg_prepared_statement",
+        "pg_backend_memory_contexts",
+        "pg_get_backend_memory_contexts",
+    }
+
+
+def test_extension_functions_that_run_sql_from_a_string_are_denied():
+    """tablefunc and xml2, read from their catalogs. normal_rand runs no SQL."""
+    assert {
+        "crosstab",
+        "crosstab2",
+        "crosstab3",
+        "crosstab4",
+        "connectby",
+        "xpath_table",
+    } <= _DENIED_FUNCTIONS
+    assert "normal_rand" not in _DENIED_FUNCTIONS
+
+
+@pytest.mark.parametrize("name", sorted(_SESSION_SQL_NAMES))
+@pytest.mark.parametrize(
+    "form",
+    [
+        "SELECT * FROM {}",
+        "SELECT * FROM {}(NULL)",
+        "SELECT {}(1)",
+        "SELECT (1).{}",
+        "TABLE {}",
+        "SELECT * FROM (TABLE {}) q",
+        "SELECT * FROM pg_catalog.{}",
+        "SELECT * FROM mcp_test.pg_catalog.{}",
+        "SELECT * FROM pg_catalog\n.--x\n{}",
+        "SELECT q.* FROM ONLY {} AS q",
+        "SELECT * FROM items, LATERAL (SELECT * FROM {}) q",
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM {})",
+        "WITH t AS MATERIALIZED (SELECT * FROM {}) SELECT * FROM t",
+        "SELECT 1 EXCEPT SELECT 1 FROM {}",
+        "VALUES ((SELECT count(*) FROM {}))",
+        "EXPLAIN (COSTS off) SELECT * FROM {}",
+        "SELECT E'\\'', q.* FROM {} q --'",
+        # Not the statistics view, refused all the same: the check reads names, not scopes.
+        "WITH {0} AS (SELECT 1 AS n) SELECT n FROM {0}",
+        "SELECT {} FROM items",
+        "SELECT 1 AS {}",
+    ],
+)
+def test_session_sql_names_are_refused_in_every_position(name, form):
+    for spelled in (name, name.upper(), f'"{name}"'):
+        sql = form.format(spelled)
+        for validate in (validate_read_only, sql_safety.validate_single_read):
+            with pytest.raises(ValueError, match=f"Read-only mode: '{name}'"):
+                validate(sql)
+        assert SQLGenerator(llm=MockLLMProvider()).validate(sql)[0] is False
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM activity",
+        "SELECT * FROM pg_stat_activity_log",
+        "SELECT * FROM my_pg_stat_activity",
+        'SELECT * FROM "PG_STAT_ACTIVITY"',
+        "SELECT * FROM pg_views WHERE viewname = 'pg_stat_activity'",
+        "SELECT $$pg_stat_activity$$, $x$pg_stat_activity$x$, E'pg_stat_activity'",
+        "SELECT N'pg_stat_activity', U&'pg_stat_activity'",
+        "SELECT 1 -- pg_stat_activity",
+        "SELECT * FROM pg_stat_user_tables",
+        "SELECT * FROM pg_stat_replication",
+        "SELECT * FROM pg_stat_progress_vacuum",
+        "SELECT * FROM pg_stat_statements_info",
+        "SELECT * FROM pg_cursors",
+        "SELECT pg_stat_get_backend_pid(b) FROM pg_stat_get_backend_idset() b",
+    ],
+)
+def test_session_sql_lookalikes_stay_allowed(sql):
     validate_read_only(sql)
