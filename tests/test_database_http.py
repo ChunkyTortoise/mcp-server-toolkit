@@ -468,3 +468,112 @@ async def test_a_subject_postgres_cannot_store_runs_no_query(jwks):
     async with sessions(jwks, {"sub": "alice@example.test\x00"}) as (s,):
         is_error, text = await s.call("run_sql", sql=OWN_ROWS)
     assert is_error and text.endswith("Query failed")
+
+
+# The real command, in its own process.
+
+
+@asynccontextmanager
+async def superuser_dsn():
+    """A DSN for a new superuser with a password that is easy to search for."""
+    import secrets
+
+    import asyncpg
+
+    name, secret = f"rolecheck_{secrets.token_hex(6)}", secrets.token_hex(16)
+    admin = await asyncpg.connect(ADMIN_DATABASE_URL)
+    try:
+        await admin.execute(f"CREATE ROLE {name} SUPERUSER LOGIN PASSWORD '{secret}'")
+        try:
+            url = urlsplit(DATABASE_URL)
+            host = url.netloc.rpartition("@")[2]
+            yield url._replace(netloc=f"{name}:{secret}@{host}").geturl()
+        finally:
+            await admin.execute(f"DROP ROLE {name}")
+    finally:
+        await admin.close()
+
+
+def _free_port():
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _command(dsn, transport, port=8000):
+    """Arguments for subprocess: the server as an operator starts it."""
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MCP_")}
+    env.update(
+        DATABASE_URL=dsn,
+        MCP_TRANSPORT=transport,
+        MCP_ISSUER=ISSUER,
+        MCP_RESOURCE_URL=f"http://127.0.0.1:{port}/mcp",
+        MCP_JWKS_URI="http://127.0.0.1:9/jwks",
+        MCP_PORT=str(port),
+    )
+    return {
+        "args": [sys.executable, "-m", "mcp_toolkit.servers.database_query.server"],
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+    }
+
+
+async def test_the_command_does_not_serve_http_as_a_superuser():
+    import asyncio
+    import subprocess
+
+    async with superuser_dsn() as dsn:
+        command = _command(dsn, "streamable-http", _free_port())
+        done = await asyncio.to_thread(subprocess.run, **command, timeout=60)
+    assert done.returncode == 1
+    assert done.stdout == ""
+    # Python itself warns about "-m" with a module its package has already imported.
+    [line] = [line for line in done.stderr.splitlines() if "RuntimeWarning" not in line]
+    assert "the database role is a superuser" in line and "NOSUPERUSER" in line
+    assert dsn not in done.stderr and urlsplit(dsn).password not in done.stderr
+
+
+async def test_the_command_starts_on_stdio_as_a_superuser_and_warns():
+    import asyncio
+    import subprocess
+
+    async with superuser_dsn() as dsn:
+        # stdin is empty, so the server stops as soon as it has started.
+        done = await asyncio.to_thread(subprocess.run, **_command(dsn, "stdio"), timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "", "stdout is the MCP channel"
+    assert "is a superuser" in " ".join(done.stderr.split())
+    assert urlsplit(dsn).password not in done.stderr
+
+
+async def test_the_command_serves_http_as_the_reader():
+    import asyncio
+    import subprocess
+
+    port = _free_port()
+    process = subprocess.Popen(**_command(DATABASE_URL, "streamable-http", port))
+    try:
+        async with httpx.AsyncClient() as client:
+            for _ in range(300):
+                assert process.poll() is None, "the server stopped"
+                try:
+                    response = await client.post(f"http://127.0.0.1:{port}/mcp", json={})
+                    break
+                except httpx.TransportError:
+                    await asyncio.sleep(0.1)
+            else:
+                raise AssertionError("the server did not answer")
+        assert response.status_code == 401
+    finally:
+        process.terminate()
+        _, err = process.communicate(timeout=30)
+    assert err.count("write privilege") == 1
+    assert _db_password() not in err
