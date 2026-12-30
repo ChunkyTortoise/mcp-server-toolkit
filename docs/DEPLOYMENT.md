@@ -57,7 +57,7 @@ If you build the server with an `llm`, `query_database` and `explain_query` get 
 
 `mcp-toolkit-db` checks the role it connected as when it opens its connection pool. Over HTTP it does not start, prints one line and exits with status 1, when that role:
 
-- is a superuser or has `BYPASSRLS`, or can `SET ROLE` to a role that is or has. `NOINHERIT` does not prevent that. A membership granted `WITH SET FALSE` (Postgres 16 or newer) is accepted, unless it comes with `ADMIN`, because an admin of a role can grant itself the rest.
+- is a superuser or has `BYPASSRLS`, or can `SET ROLE` to a role that is or has. `NOINHERIT` does not prevent that. A membership granted `WITH SET FALSE` (Postgres 16 or newer) is accepted, unless it comes with `ADMIN`, because an admin of a role can grant itself the rest. The check follows such grants from role to role.
 - is a member of `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`. They reach the server's programs and files, past every grant and policy.
 - could not be checked, because a query failed or gave an unexpected answer.
 

@@ -41,19 +41,29 @@ _WARNED_ROLES = (
 #
 # Superuser and BYPASSRLS are never inherited, so they count for a role the session can
 # become, whatever INHERIT says. Postgres 16 split SET off from MEMBER; before that, every
-# member can SET ROLE. An admin of a role can grant itself the SET option.
-_CAN_BECOME = """(
-    pg_catalog.pg_has_role(session_user, r.oid, CASE
-        WHEN pg_catalog.current_setting('server_version_num')::int >= 160000
-        THEN 'SET' ELSE 'MEMBER' END)
-    OR pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER WITH ADMIN OPTION')
+# member can SET ROLE. An admin of a role can grant itself the SET option, and so can each role
+# it then becomes, so this follows both steps from role to role. A superuser can become any
+# role, so nothing is looked up past one.
+_BECOMES = """becomes (oid) AS (
+    SELECT s.oid FROM pg_catalog.pg_roles s WHERE s.rolname = session_user
+    UNION
+    SELECT r.oid
+    FROM becomes b
+    JOIN pg_catalog.pg_roles f ON f.oid = b.oid AND NOT f.rolsuper
+    JOIN pg_catalog.pg_roles r ON (
+        pg_catalog.pg_has_role(f.oid, r.oid, CASE
+            WHEN pg_catalog.current_setting('server_version_num')::int >= 160000
+            THEN 'SET' ELSE 'MEMBER' END)
+        OR pg_catalog.pg_has_role(f.oid, r.oid, 'MEMBER WITH ADMIN OPTION')
+    )
 )"""
 
 # Any membership is listed, because a predefined role's rights can be inherited too.
 _ROLES_SQL = f"""
+WITH RECURSIVE {_BECOMES}
 SELECT r.rolname::text AS name,
        r.rolname = session_user AS connected,
-       {_CAN_BECOME} AS can_become,
+       r.oid IN (SELECT b.oid FROM becomes b) AS can_become,
        r.rolsuper AS superuser,
        r.rolbypassrls AS bypassrls
 FROM pg_catalog.pg_roles r
@@ -63,9 +73,7 @@ WHERE r.rolname = session_user OR pg_catalog.pg_has_role(session_user, r.oid, 'M
 # One example table is enough for a warning. A table's owner skips its policies unless the
 # table has FORCE ROW LEVEL SECURITY.
 _SESSION_SQL = f"""
-WITH reachable AS MATERIALIZED (
-    SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = session_user OR {_CAN_BECOME}
-), user_tables AS (
+WITH RECURSIVE {_BECOMES}, user_tables AS (
     SELECT c.oid, c.relowner, c.relrowsecurity AND NOT c.relforcerowsecurity AS owner_skips,
            pg_catalog.format('%I.%I', n.nspname, c.relname) AS name
     FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -73,11 +81,11 @@ WITH reachable AS MATERIALIZED (
       AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
 )
 SELECT pg_catalog.current_setting('default_transaction_read_only') AS read_only,
-       (SELECT t.name FROM user_tables t, reachable r
+       (SELECT t.name FROM user_tables t, becomes r
         WHERE pg_catalog.has_table_privilege(r.oid, t.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
            OR pg_catalog.has_any_column_privilege(r.oid, t.oid, 'INSERT, UPDATE')
         LIMIT 1) AS writable,
-       (SELECT t.name FROM user_tables t, reachable r
+       (SELECT t.name FROM user_tables t, becomes r
         WHERE t.owner_skips AND pg_catalog.pg_has_role(r.oid, t.relowner, 'USAGE')
         LIMIT 1) AS owned_policy_table
 """  # noqa: S608 (fixed text)

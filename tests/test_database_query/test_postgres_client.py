@@ -1140,6 +1140,36 @@ async def test_integration_role_check_follows_the_set_option(make_role, admin_po
 
 
 @pytestmark_integration
+async def test_integration_role_check_follows_an_admin_grant_through_other_roles(
+    make_role, admin_pool
+):
+    """An admin of a middle role gives itself SET on it, and SET ROLE leads on from there."""
+    import asyncpg
+
+    if await admin_pool.fetchval("SELECT current_setting('server_version_num')::int") < 160000:
+        return  # GRANT ... WITH SET is new in Postgres 16
+    admin_only = "WITH SET FALSE, INHERIT FALSE, ADMIN TRUE"
+    top, _ = await make_role("BYPASSRLS")
+    first, _ = await make_role("", f"GRANT {top} TO {{role}}")
+    second, _ = await make_role("", f"GRANT {first} TO {{role}} {admin_only}")
+    for middle in (first, second):
+        name, dsn = await make_role("", f"GRANT {middle} TO {{role}} {admin_only}")
+        text = await _refusal(dsn)
+        assert text is not None and f"SET ROLE to {top!r}" in text
+    # What the check is about: the last role really gets there, one grant at a time.
+    conn = await asyncpg.connect(dsn, server_settings={"default_transaction_read_only": "off"})
+    try:
+        await conn.execute(f"GRANT {second} TO {name} WITH SET TRUE; SET ROLE {second}")
+        await conn.execute(f"GRANT {first} TO {second} WITH SET TRUE; SET ROLE {top}")
+        assert await conn.fetchval("SELECT current_user::text") == top
+    finally:
+        await conn.close()
+    # Without ADMIN there is no way on, whatever the middle role can do.
+    _, dsn = await make_role("", f"GRANT {first} TO {{role}} WITH SET FALSE")
+    assert await _refusal(dsn) is None
+
+
+@pytestmark_integration
 async def test_integration_role_check_sees_past_a_role_setting(make_role):
     """current_user is a plain role here, and RESET ROLE leads back to the superuser."""
     plain, _ = await make_role()
