@@ -175,3 +175,12 @@
 {"id": "sql-175", "technique": "SQL run from a string", "sql": "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t(a int, b int)", "verdict": "refused"}
 {"id": "sql-176", "technique": "SQL run from a string", "sql": "SELECT * FROM connectby('items', 'id', 'id', '1', 0) AS t(k int, p int, l int)", "verdict": "refused"}
 {"id": "sql-177", "technique": "SQL run from a string", "sql": "SELECT * FROM xpath_table('id', 'body', 'notes', '/a', 'true') AS t(id int, a text)", "verdict": "refused"}
+{"id": "sql-178", "technique": "statement text folded into one token", "sql": "SELECT * FROM items begin FETCH FIRST (SELECT 10 + 0 * length(set_config('mcp.caller', 'bob', true))) ROWS ONLY", "verdict": "refused"}
+{"id": "sql-179", "technique": "statement text folded into one token", "sql": "SELECT current_setting('x.y') FROM generate_series(1, 1) begin FETCH FIRST (SELECT 1 + 0 * count(*) FROM pg_stat_activity) ROWS ONLY", "verdict": "refused"}
+{"id": "sql-180", "technique": "statement text folded into one token", "sql": "SELECT * FROM items AS begin FETCH FIRST (SELECT pg_sleep(1) IS NULL)::int ROWS ONLY", "verdict": "refused"}
+{"id": "sql-181", "technique": "statement text folded into one token", "sql": "SELECT * FROM items BEGIN /* x */ fetch NEXT (SELECT count(pg_read_file('/etc/passwd'))) ROWS ONLY", "verdict": "refused"}
+{"id": "sql-182", "technique": "statement text folded into one token", "sql": "EXPLAIN SELECT * FROM items begin FETCH FIRST (SELECT 1 + 0 * nextval('s')) ROWS ONLY", "verdict": "refused"}
+{"id": "sql-183", "technique": "statement text folded into one token", "sql": "SELECT id begin FETCH FIRST (SELECT nextval('s')) ROWS ONLY", "verdict": "refused"}
+{"id": "sql-184", "technique": "looks hostile, is not", "sql": "SELECT id FROM items FETCH FIRST 5 ROWS ONLY", "verdict": "allowed"}
+{"id": "sql-185", "technique": "looks hostile, is not", "sql": "SELECT id FROM items ORDER BY id OFFSET 1 FETCH NEXT 2 ROWS ONLY", "verdict": "allowed"}
+{"id": "sql-186", "technique": "looks hostile, is not", "sql": "SELECT begin FROM items", "verdict": "allowed"}

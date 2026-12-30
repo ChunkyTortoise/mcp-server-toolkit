@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("sqlglot")
+sqlglot = pytest.importorskip("sqlglot")
 
 from mcp_toolkit.servers.database_query import postgres_client, schema_inspector, sql_safety
 from mcp_toolkit.servers.database_query.postgres_client import PostgresClient
@@ -277,6 +277,47 @@ def test_unicode_escaped_identifier_forms_are_refused(sql):
     ],
 )
 def test_unicode_lookalikes_stay_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# Statement text that sqlglot keeps as one string token
+# ---------------------------------------------------------------------------
+
+
+def _command_words():
+    tokenizer = sqlglot.Dialect.get_or_raise("postgres").tokenizer_class
+    return sorted(w for w, kind in tokenizer.KEYWORDS.items() if kind in tokenizer.COMMANDS)
+
+
+@pytest.mark.parametrize("word", _command_words())
+@pytest.mark.parametrize(
+    "form",
+    [
+        "SELECT * FROM items begin {} (SELECT nextval('s'))",
+        "SELECT * FROM items AS begin\n{}/**/(SELECT nextval('s'))",
+        "EXPLAIN SELECT * FROM items begin {} (SELECT nextval('s'))",
+        "SELECT 1; SELECT * FROM items begin {} (SELECT nextval('s'))",
+    ],
+)
+def test_folded_statement_text_is_refused_after_every_command_word(word, form):
+    for spelled in (word, word.lower()):
+        with pytest.raises(ValueError, match=f"Read-only mode: '{word}' here"):
+            validate_read_only(form.format(spelled))
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "EXPLAIN SELECT 'a' FROM items",
+        "SELECT 1; EXPLAIN SELECT 1",
+        "SELECT id FROM items begin",
+        "SELECT id FROM items FETCH FIRST 5 ROWS ONLY",
+        "SELECT id FROM items WHERE name = 'FETCH' FETCH FIRST ROW ONLY",
+        "SELECT show, release FROM items WHERE show = 'x' AND release LIKE 'y'",
+    ],
+)
+def test_command_words_that_fold_nothing_stay_allowed(sql):
     validate_read_only(sql)
 
 

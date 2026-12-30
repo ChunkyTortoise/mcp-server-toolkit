@@ -278,12 +278,31 @@ def _load_sqlglot() -> Any:
 
 
 def _check_tokens(sql: str, dialect: str) -> None:
-    """Refuse what the parse tree hides: escaped identifiers, dot calls, TABLE name."""
+    """Refuse what the parse tree hides: folded text, escaped identifiers, dot calls, TABLE name."""
+    dialect_class = _load_sqlglot().Dialect.get_or_raise(dialect)
     with _quiet_sqlglot():
-        tokens = _load_sqlglot().tokenize(sql, read=dialect)
+        tokens = dialect_class.tokenize(sql)
+    _refuse_folded_text(tokens, dialect_class.tokenizer_class.COMMANDS)
     _refuse_unicode_identifiers(sql, tokens)
     _refuse_dot_calls(tokens)
     _refuse_session_sql_names(tokens)
+
+
+def _refuse_folded_text(tokens: list, commands: set) -> None:
+    """Raise ValueError if sqlglot folded part of a statement into one string token.
+
+    After a command word (FETCH, SHOW, ...) in some positions, sqlglot keeps the rest of the
+    statement as one string, so no other check can read it. Only EXPLAIN at the start of a
+    statement may do that: validate_read_only checks the text after it on its own.
+    """
+    before = None
+    for word, rest in zip(tokens, tokens[1:]):
+        starts = before is None or before.token_type.name == "SEMICOLON"
+        before = word
+        if word.token_type not in commands or rest.token_type.name != "STRING":
+            continue
+        if not (starts and word.text.upper() == "EXPLAIN"):
+            _reject(f"'{word.text.upper()}' here")
 
 
 def _refuse_dot_calls(tokens: list) -> None:
