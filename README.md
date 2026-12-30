@@ -107,7 +107,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 |---|---|---|
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
-| SQL statements refused or allowed as they should be | **167 of 167 refused**, **35 of 35 allowed** | 2026-12-29 |
+| SQL statements refused or allowed as they should be | **167 of 167 refused**, **35 of 35 allowed** | 2026-12-30 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2026-12-06 |

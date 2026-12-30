@@ -294,7 +294,7 @@ claims:
     artifact: tests/adversarial/sql_corpus.jsonl
     command: "grep -c . tests/adversarial/sql_corpus.jsonl"
     expect: "202"
-    date: "2026-12-29"
+    date: "2026-12-30"
     status: verified
     scope: Statements written by hand, one line each. It is not a sample of real traffic.
   - id: sql-corpus-refused
@@ -304,7 +304,7 @@ claims:
     artifact: tests/adversarial/sql_corpus.jsonl
     command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_refused"
     expect: "167 passed"
-    date: "2026-12-29"
+    date: "2026-12-30"
     status: verified
     scope: >-
       The validator alone, no database. Every refused case is refused; there are no expected failures. It covers the techniques listed in the file, not every possible statement, so the read-only role is still required.
@@ -315,7 +315,7 @@ claims:
     artifact: tests/adversarial/sql_corpus.jsonl
     command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_allowed"
     expect: "35 passed"
-    date: "2026-12-29"
+    date: "2026-12-30"
     status: verified
     scope: Shows the check does not refuse everything.
   - id: corpus-must-block
