@@ -415,6 +415,13 @@ class TestMainHappyPaths:
         class _Client:
             def __init__(self, **kwargs):
                 calls["clients"].append(kwargs)
+                self.open_failed = False
+
+            async def open(self):
+                pass
+
+            async def close(self):
+                pass
 
         real_create = db_server.create_server
 

@@ -840,3 +840,176 @@ async def test_integration_revoking_set_config_costs_enum_columns_a_cast(
         await client.fetch_bounded("SELECT 'calm'::mood AS m", max_rows=1)
     rows, _ = await client.fetch_bounded("SELECT 'calm'::mood::text AS m", max_rows=1)
     assert rows == [{"m": "calm"}]
+
+
+# ---------------------------------------------------------------------------
+# The role check against real roles. Roles belong to the whole cluster, so each test
+# makes its own with a random suffix and drops them.
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def make_role(admin_pool):
+    """Create a login role; the call returns its name and a DSN for it."""
+    import secrets
+    from urllib.parse import urlsplit
+
+    created = []
+
+    async def make(attributes="", *setup):
+        name = f"rolecheck_{secrets.token_hex(6)}"
+        secret = secrets.token_hex(16)
+        await admin_pool.execute(f"CREATE ROLE {name} LOGIN PASSWORD '{secret}' {attributes}")
+        created.append(name)
+        await admin_pool.execute(f"ALTER ROLE {name} SET default_transaction_read_only = on")
+        for statement in setup:
+            await admin_pool.execute(statement.format(role=name))
+        url = urlsplit(DATABASE_URL)
+        host = url.netloc.rpartition("@")[2]
+        return name, url._replace(netloc=f"{name}:{secret}@{host}").geturl()
+
+    try:
+        yield make
+    finally:
+        for name in reversed(created):
+            await admin_pool.execute(f"DROP OWNED BY {name}")
+            await admin_pool.execute(f"DROP ROLE {name}")
+
+
+async def _refusal(dsn):
+    """The refusal text for this DSN, or None if the client opened."""
+    from mcp_toolkit.servers.database_query.role_check import DatabaseRoleError
+
+    client = PostgresClient(dsn=dsn, role_check="refuse")
+    try:
+        await client.open()
+    except DatabaseRoleError as exc:
+        assert client.pool is None
+        return str(exc)
+    await client.close()
+    return None
+
+
+@pytestmark_integration
+async def test_integration_role_check_accepts_the_reader_and_names_its_write_grant(caplog):
+    assert await _refusal(DATABASE_URL) is None
+    [record] = caplog.records  # integration_setup.sql grants INSERT on write_probe
+    assert "write privilege" in record.getMessage() and "write_probe" in record.getMessage()
+
+
+@pytestmark_integration
+async def test_integration_role_check_is_silent_for_a_select_only_role(make_role, caplog):
+    _, dsn = await make_role("", "GRANT SELECT ON items TO {role}")
+    assert await _refusal(dsn) is None
+    assert caplog.records == []
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "attributes, message",
+    [("SUPERUSER", "is a superuser"), ("BYPASSRLS", "has BYPASSRLS")],
+)
+async def test_integration_role_check_refuses_the_attribute(make_role, attributes, message):
+    _, dsn = await make_role(attributes)
+    text = await _refusal(dsn)
+    assert text is not None and message in text
+
+
+@pytestmark_integration
+@pytest.mark.parametrize("attribute", ["SUPERUSER", "BYPASSRLS"])
+@pytest.mark.parametrize("member", ["INHERIT", "NOINHERIT"])
+async def test_integration_role_check_refuses_a_member_of_such_a_role(
+    make_role, attribute, member
+):
+    """Through a second group too, and NOINHERIT does not stop SET ROLE."""
+    import asyncpg
+
+    top, _ = await make_role(attribute)
+    middle, _ = await make_role("NOINHERIT", f"GRANT {top} TO {{role}}")
+    _, dsn = await make_role(member, f"GRANT {middle} TO {{role}}")
+    conn = await asyncpg.connect(dsn)
+    try:
+        await conn.execute(f"SET ROLE {top}")  # what the check is about
+    finally:
+        await conn.close()
+    text = await _refusal(dsn)
+    assert text is not None and f"SET ROLE to '{top}'" in text
+
+
+@pytestmark_integration
+async def test_integration_role_check_follows_the_set_option(make_role, admin_pool):
+    if await admin_pool.fetchval("SELECT current_setting('server_version_num')::int") < 160000:
+        return  # GRANT ... WITH SET is new in Postgres 16
+    top, _ = await make_role("BYPASSRLS")
+    _, dsn = await make_role("", f"GRANT {top} TO {{role}} WITH SET FALSE")
+    assert await _refusal(dsn) is None
+    # An admin of the role can give itself the SET option.
+    _, dsn = await make_role("", f"GRANT {top} TO {{role}} WITH SET FALSE, ADMIN TRUE")
+    assert "BYPASSRLS" in (await _refusal(dsn) or "")
+
+
+@pytestmark_integration
+async def test_integration_role_check_sees_past_a_role_setting(make_role):
+    """current_user is a plain role here, and RESET ROLE leads back to the superuser."""
+    plain, _ = await make_role()
+    _, dsn = await make_role("SUPERUSER", f"ALTER ROLE {{role}} SET role = {plain}")
+    assert "is a superuser" in (await _refusal(dsn) or "")
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "name", ["pg_execute_server_program", "pg_read_server_files", "pg_write_server_files"]
+)
+async def test_integration_role_check_refuses_server_access(make_role, name):
+    _, dsn = await make_role("", f"GRANT {name} TO {{role}}")
+    assert name in (await _refusal(dsn) or "")
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "statement, message",
+    [
+        ("GRANT pg_read_all_data TO {role}", "pg_read_all_data"),
+        ("GRANT pg_monitor TO {role}", "pg_monitor"),
+        ("ALTER ROLE {role} RESET default_transaction_read_only", "default_transaction_read_only"),
+        ("GRANT UPDATE (name) ON items TO {role}", "public.items"),
+        ("GRANT TRUNCATE ON items TO {role}", "public.items"),
+    ],
+)
+async def test_integration_role_check_warns(make_role, caplog, statement, message):
+    _, dsn = await make_role("", statement)
+    assert await _refusal(dsn) is None
+    [record] = caplog.records
+    assert message in record.getMessage()
+
+
+@pytestmark_integration
+async def test_integration_role_check_sees_a_grant_behind_noinherit(make_role, caplog):
+    writer, _ = await make_role("", "GRANT DELETE ON items TO {role}")
+    _, dsn = await make_role("NOINHERIT", f"GRANT {writer} TO {{role}}")
+    assert await _refusal(dsn) is None
+    [record] = caplog.records
+    assert "public.items" in record.getMessage()
+
+
+@pytestmark_integration
+async def test_integration_role_check_warns_about_an_owner_who_skips_policies(
+    make_role, admin_pool, caplog
+):
+    name, dsn = await make_role()
+    table = f"{name}_rows"
+    await admin_pool.execute(
+        f"CREATE TABLE {table} (id int); ALTER TABLE {table} ENABLE ROW LEVEL SECURITY; "
+        f"ALTER TABLE {table} OWNER TO {name}"
+    )  # dropped with the role's other objects
+    assert await _refusal(dsn) is None
+    assert "FORCE ROW LEVEL SECURITY" in caplog.text
+    caplog.clear()
+    await admin_pool.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+    assert await _refusal(dsn) is None
+    assert "FORCE ROW LEVEL SECURITY" not in caplog.text
+
+
+@pytestmark_integration
+async def test_integration_role_check_works_without_set_config(set_config_revoked):
+    assert await _refusal(DATABASE_URL) is None

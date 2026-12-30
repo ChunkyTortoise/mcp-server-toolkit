@@ -53,6 +53,20 @@ Authorization bearer is identity. `X-Forwarded-User` and
 
 If you build the server with an `llm`, `query_database` and `explain_query` get the same call limit, each counted on its own. The call limit applies to HTTP only. The others also apply to stdio.
 
+## Database role check
+
+`mcp-toolkit-db` checks the role it connected as when it opens its connection pool. Over HTTP it does not start, prints one line and exits with status 1, when that role:
+
+- is a superuser or has `BYPASSRLS`, or can `SET ROLE` to a role that is or has. `NOINHERIT` does not prevent that. A membership granted `WITH SET FALSE` (Postgres 16 or newer) is accepted, unless it comes with `ADMIN`, because an admin of a role can grant itself the rest.
+- is a member of `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`. They reach the server's programs and files, past every grant and policy.
+- could not be checked, because a query failed or gave an unexpected answer.
+
+It starts, but logs a warning, when `default_transaction_read_only` is off, when the role (or one it can `SET ROLE` to) can write to a table outside the system schemas or owns a table whose policies it skips for want of `FORCE ROW LEVEL SECURITY`, or when the role is a member of a wide predefined role such as `pg_read_all_data`, `pg_write_all_data`, `pg_read_all_stats` or `pg_monitor`. The table warnings name one table, not all of them.
+
+Over stdio every finding is a warning on stderr, and the server starts. In your own server, `PostgresClient(dsn=...)` also only warns. Pass `role_check="refuse"` for the HTTP behavior, or `"off"` for no check. A pool you pass in yourself is checked only if you set `role_check`, and only when `open()` runs, which `create_server` does at startup.
+
+The check runs once, on one connection. It does not see an attribute, a grant or a table owner that changes while the server runs, so restart the server after changing the role. It does not look at views, `SECURITY DEFINER` functions, `CREATEROLE`, `REPLICATION`, other extensions' functions, or whether a table has a policy at all.
+
 ## Each caller's own rows
 
 All callers of `mcp-toolkit-db` share the database role in `DATABASE_URL`, so by default every caller with `db:read` can read every row that role can. To limit a table to each caller's own rows, add a row-level-security policy. [`examples/row_level_security.sql`](../examples/row_level_security.sql) is a complete one, and CI runs it.
@@ -61,7 +75,7 @@ Over HTTP, each query runs in a read-only transaction that first sets `mcp.calle
 
 - A call with no verified user sees no rows in such a table: stdio, or a token with no `sub`. The client id of such a token is not used.
 - The value holds no issuer. One server accepts tokens from one `MCP_ISSUER`. If you write your own verifier for several issuers, two of them may both have a user called `42`.
-- Do not connect as a superuser, or as a role with `BYPASSRLS`. Postgres skips every policy for them.
+- Do not connect as a superuser, or as a role with `BYPASSRLS`. Postgres skips every policy for them, and over HTTP the server [does not start](#database-role-check) as one.
 - A view can skip the policy. By default Postgres checks a view's tables as the view's owner, so a view made by a superuser or a `BYPASSRLS` role shows every caller all rows. Create views over such a table `WITH (security_invoker = true)` (Postgres 15 or newer). A materialized view, or a `SECURITY DEFINER` function, made by such a role shows all rows too and has no such option: do not let the server's role use one over the table. Postgres lets every role run a new function until you revoke that. An integration test shows all four cases.
 - Postgres lets any role change `mcp.caller`. The SQL check refuses `set_config()` and `SET`. That check is one layer, so the example also shows how to revoke `set_config()` in the database, and what that costs.
 - `list_tables` still shows the names and columns of every table the role can read.
