@@ -7,6 +7,7 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.servers.web_scraping.extractor import (
     DataExtractor,
@@ -17,7 +18,7 @@ from mcp_toolkit.servers.web_scraping.scraper import ScrapedPage, WebScraper
 
 logger = logging.getLogger(__name__)
 
-mcp = EnhancedMCP("web-scraping")
+mcp = EnhancedMCP("web-scraping", version=__version__)
 
 _scraper = WebScraper()
 _extractor = DataExtractor()

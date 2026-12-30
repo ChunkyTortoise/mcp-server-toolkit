@@ -498,3 +498,14 @@ claims:
     date: "2026-10-24"
     status: verified
     scope: web_scraping, file_processing, multi_llm.
+  - id: mcp-conformance
+    statement: Scenario runs of the official MCP conformance suite that the suite accepts.
+    value: "26 of 26 accepted"
+    match: ["26 of 26 accepted"]
+    artifact: docs/assets/conformance.txt
+    command: "tail -n 1 docs/assets/conformance.txt"
+    expect: "26 of 26 scenarios accepted"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      13 scenarios on each of two spec revisions, against tests/conformance/server.py. Four checks of the server-stateless scenario do not pass and are excused by name in tests/conformance/expected-failures.yml. Scenarios for resources, prompts, sampling and elicitation test the SDK and are not run. CI does not run the suite; it checks this saved output.
