@@ -6,11 +6,12 @@ import base64
 import json
 from pathlib import Path
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.servers.file_processing.chunker import TextChunker
 from mcp_toolkit.servers.file_processing.parsers import FileParser
 
-mcp = EnhancedMCP("file-processing")
+mcp = EnhancedMCP("file-processing", version=__version__)
 
 _parser = FileParser()
 _chunker = TextChunker()

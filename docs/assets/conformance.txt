@@ -1,0 +1,32 @@
+@modelcontextprotocol/conformance@0.2.0, python scripts/conformance.py
+2026-07-28  server-stateless: 26/28
+    expected not to pass: server-stateless:sep-2575-server-rejects-undeclared-capability
+    expected not to pass: server-stateless:sep-2575-missing-capability-http-400
+    expected not to pass: server-stateless:sep-2575-server-sends-prompts-list-changed-on-subscription
+    expected not to pass: server-stateless:sep-2575-server-sends-tools-list-changed-on-subscription
+2026-07-28  caching: 7/7
+2026-07-28  http-header-validation: 14/14
+2026-07-28  tools-list: 4/4
+2026-07-28  tools-call-simple-text: 2/2
+2026-07-28  tools-call-image: 2/2
+2026-07-28  tools-call-audio: 2/2
+2026-07-28  tools-call-embedded-resource: 2/2
+2026-07-28  tools-call-mixed-content: 2/2
+2026-07-28  tools-call-error: 2/2
+2026-07-28  tools-call-with-progress: 2/2
+2026-07-28  server-sse-multiple-streams: 1/1
+2026-07-28  dns-rebinding-protection: 2/2
+2025-11-25  server-initialize: 3/3
+2025-11-25  server-session-lifecycle: 3/3
+2025-11-25  ping: 2/2
+2025-11-25  tools-list: 3/3
+2025-11-25  tools-call-simple-text: 2/2
+2025-11-25  tools-call-image: 2/2
+2025-11-25  tools-call-audio: 2/2
+2025-11-25  tools-call-embedded-resource: 2/2
+2025-11-25  tools-call-mixed-content: 2/2
+2025-11-25  tools-call-error: 2/2
+2025-11-25  tools-call-with-progress: 2/2
+2025-11-25  server-sse-multiple-streams: 2/2
+2025-11-25  dns-rebinding-protection: 2/2
+26 of 26 scenarios accepted

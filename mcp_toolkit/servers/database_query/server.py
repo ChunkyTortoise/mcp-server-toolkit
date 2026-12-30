@@ -11,7 +11,9 @@ only when an explicit LLM provider is passed: there is no stub provider.
 Host and Origin rules in docs/DEPLOYMENT.md. Every call needs a bearer with
 ``db:read``; the SDK refuses a missing or under-scoped token before dispatch. Each query
 runs with ``mcp.caller`` set to the token's ``sub``. That limits a caller to their own rows
-only on tables with a policy that reads it (examples/row_level_security.sql).
+only on tables with a policy that reads it (examples/row_level_security.sql). Postgres skips
+policies for a superuser or a BYPASSRLS role, so over HTTP the command exits when the role in
+``DATABASE_URL`` is or can become one. Over stdio it logs that and starts.
 """
 
 from __future__ import annotations
@@ -24,12 +26,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+import anyio
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 
+from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.framework.http_auth import (
     HttpConfigError,
@@ -38,6 +42,7 @@ from mcp_toolkit.framework.http_auth import (
     resolve_http_server_settings,
 )
 from mcp_toolkit.gateway.sdk_bridge import AuthSettings
+from mcp_toolkit.servers.database_query.role_check import DatabaseRoleError
 from mcp_toolkit.servers.database_query.schema_inspector import (
     DatabaseSchema,
     SchemaInspector,
@@ -47,6 +52,9 @@ from mcp_toolkit.servers.database_query.sql_safety import (
     SQLCheckUnavailable,
     validate_single_read,
 )
+
+if TYPE_CHECKING:
+    from mcp_toolkit.servers.database_query.postgres_client import PostgresClient
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +218,9 @@ def create_server(
             if closer is not None:
                 await closer()
 
-    server = EnhancedMCP("database-query", lifespan=lifespan, **_auth_kwargs(settings))
+    server = EnhancedMCP(
+        "database-query", version=__version__, lifespan=lifespan, **_auth_kwargs(settings)
+    )
     inspector = SchemaInspector(db=db_client)
     schema_cache: list[DatabaseSchema] = []
 
@@ -359,6 +369,26 @@ HTTP also needs MCP_ISSUER, MCP_RESOURCE_URL and one of MCP_JWKS_URI and
 MCP_JWT_SECRET. All settings are in docs/DEPLOYMENT.md in the repository."""
 
 
+def _check_database(client: PostgresClient) -> None:
+    """Open and close ``client`` once, and exit with one line if that fails.
+
+    The server opens it again and repeats the check. This first pass is here because uvicorn
+    answers a failed startup with a traceback and then returns as if all went well.
+    """
+
+    async def open_and_close() -> None:
+        await client.open()
+        await client.close()
+
+    try:
+        anyio.run(open_and_close)
+    except DatabaseRoleError as exc:
+        sys.exit(f"mcp-toolkit-db: not started: {exc}")
+    except Exception as exc:
+        # Only the type: a driver message can hold connection details.
+        sys.exit(f"mcp-toolkit-db: not started: cannot open the database ({type(exc).__name__})")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="mcp-toolkit-db",
@@ -415,9 +445,14 @@ def main() -> None:
         jwks_uri=jwks_uri,
         jwt_secret=secret,
     )
-    client = PostgresClient(dsn=dsn, read_only=True, identify_caller=True, **client_limits)
+    client = PostgresClient(
+        dsn=dsn, read_only=True, identify_caller=True, role_check="refuse", **client_limits
+    )
     server = create_server(settings, client)
+    _check_database(client)
     server.run(transport="streamable-http", host=http.host, port=http.port, **http_options(http))
+    if client.open_failed:
+        sys.exit("mcp-toolkit-db: cannot open the database, see the log above")
 
 
 if __name__ == "__main__":

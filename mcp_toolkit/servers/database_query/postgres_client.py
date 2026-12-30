@@ -30,6 +30,10 @@ With ``identify_caller=True`` that transaction also sets ``mcp.caller`` to the `
 claim of the token the HTTP transport verified, so a row-level-security policy can compare
 it with an owner column (examples/row_level_security.sql). ``mcp-toolkit-db`` turns it on
 over HTTP. The setting changes nothing for a table without such a policy.
+
+open() also checks the connected role once (role_check.py), because a superuser or a
+BYPASSRLS role skips every such policy. ``role_check="refuse"`` raises DatabaseRoleError
+instead of opening; ``mcp-toolkit-db`` uses it over HTTP. A grant made later is not seen.
 """
 
 from __future__ import annotations
@@ -38,9 +42,10 @@ import asyncio
 import logging
 import sys
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from mcp_toolkit.framework.http_auth import get_request_access_token
+from mcp_toolkit.servers.database_query.role_check import DatabaseRoleError, check_role
 from mcp_toolkit.servers.database_query.sql_safety import (
     validate_identifier,
     validate_read_only,
@@ -135,6 +140,11 @@ class PostgresClient:
 
     ``identify_caller`` sets ``mcp.caller`` in every ``fetch_bounded`` transaction. The
     other methods do not set it, so a policy on ``mcp.caller`` shows them no rows.
+
+    ``role_check`` says what ``open()`` does about the connected role: ``"refuse"`` raises
+    ``DatabaseRoleError`` for a role that skips policies or reaches the server's files, and
+    when the check itself fails; ``"warn"`` only logs; ``"off"`` does not look. By default a
+    pool made from ``dsn`` gets ``"warn"`` and a ``pool`` you pass is not checked.
     """
 
     pool: Any = None
@@ -144,6 +154,9 @@ class PostgresClient:
     statement_timeout_ms: int = 5_000
     max_result_bytes: int = 1_000_000
     identify_caller: bool = False
+    role_check: Literal["refuse", "warn", "off"] | None = None
+    open_failed: bool = field(default=False, init=False, repr=False)
+    _logged_warnings: list[str] = field(default_factory=list, init=False, repr=False)
     _owned_pool: bool = field(default=False, init=False, repr=False)
     _users: int = field(default=0, init=False, repr=False)
     _open_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
@@ -153,13 +166,17 @@ class PostgresClient:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        if self.role_check not in (None, "refuse", "warn", "off"):
+            raise ValueError("role_check must be 'refuse', 'warn', 'off' or None")
 
     async def open(self) -> None:
         """Create the pool from ``dsn`` on first use; later calls share it.
 
-        A user is counted only once the pool exists, so a failed open needs no close.
+        A user is counted only once the pool exists and its role was accepted, so a failed
+        open needs no close. ``open_failed`` says whether the last call failed.
         """
         async with self._open_lock:
+            self.open_failed = True
             if self.pool is None and self.dsn:
                 import asyncpg
 
@@ -171,7 +188,36 @@ class PostgresClient:
                     command_timeout=self.statement_timeout_ms / 1000 + 5,
                 )
                 self._owned_pool = True
+            if self._users == 0:
+                try:
+                    await self._check_role()
+                except BaseException:
+                    if self._owned_pool and self.pool is not None:
+                        self.pool.terminate()
+                        self.pool, self._owned_pool = None, False
+                    raise
             self._users += 1
+            self.open_failed = False
+
+    async def _check_role(self) -> None:
+        """Apply ``role_check`` to the role of one pooled connection."""
+        mode = self.role_check or ("warn" if self._owned_pool else "off")
+        if mode == "off" or self.pool is None:
+            return
+        try:
+            async with self.pool.acquire() as conn:
+                refusals, warnings = await check_role(conn)
+        except Exception as exc:
+            # Only the type: a driver message can hold connection details.
+            refusals = [f"the database role could not be checked ({type(exc).__name__})"]
+            warnings = []
+        if mode == "refuse" and refusals:
+            raise DatabaseRoleError("; ".join(refusals))
+        findings = refusals + warnings
+        if findings != self._logged_warnings:
+            for finding in findings:
+                logger.warning("%s", finding)
+        self._logged_warnings = findings
 
     async def close(self) -> None:
         """Close an owned pool once the last user that opened it is done."""
