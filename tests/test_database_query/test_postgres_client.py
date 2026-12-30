@@ -721,6 +721,11 @@ async def _reader_track_activities(admin_pool, action):
 
 
 @pytest_asyncio.fixture
+async def role_settings_from_setup(admin_pool):
+    return await admin_pool.fetchval("SELECT rolconfig FROM pg_roles WHERE rolname = 'mcp_reader'")
+
+
+@pytest_asyncio.fixture
 async def track_activities_default(admin_pool):
     async with _reader_track_activities(admin_pool, "RESET track_activities"):
         yield
@@ -791,6 +796,51 @@ async def test_integration_check_refuses_other_sessions_sql(path, reader_pool):
     client = PostgresClient(pool=reader_pool)
     with pytest.raises(ValueError, match="Read-only mode"):
         await client.fetch_bounded(SESSION_SQL_PATHS[path], max_rows=50)
+
+
+@pytestmark_integration
+def test_integration_role_gets_track_activities_off_from_the_example(role_settings_from_setup):
+    """integration_setup.sql runs examples/row_level_security.sql, and only that file sets it."""
+    assert "track_activities=off" in role_settings_from_setup
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT statement FROM pg_prepared_statements",
+        "SELECT statement FROM pg_prepared_statement()",
+    ],
+)
+async def test_integration_check_refuses_earlier_sql_on_a_pooled_connection(sql):
+    """Callers take turns on one connection, and Postgres keeps its prepared statements."""
+    import asyncpg
+
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=1)
+    try:
+        client = PostgresClient(pool=pool)
+        await client.fetch_bounded("SELECT 'earlier-caller' AS note", max_rows=5)
+        async with pool.acquire() as conn:  # no SQL check: the text is there to read
+            assert any("earlier-caller" in r["statement"] for r in await conn.fetch(sql))
+        with pytest.raises(ValueError, match="Read-only mode"):
+            await client.fetch_bounded(sql, max_rows=50)
+    finally:
+        await pool.close()
+
+
+@pytestmark_integration
+async def test_integration_pool_without_a_statement_cache_keeps_no_earlier_sql():
+    """Second layer on its own, for a pool the caller of PostgresClient makes."""
+    import asyncpg
+
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=1, statement_cache_size=0)
+    try:
+        client = PostgresClient(pool=pool)
+        await client.fetch_bounded("SELECT 'earlier-caller' AS note", max_rows=5)
+        async with pool.acquire() as conn:  # no SQL check
+            assert await conn.fetch("SELECT statement FROM pg_prepared_statements") == []
+    finally:
+        await pool.close()
 
 
 @pytestmark_integration

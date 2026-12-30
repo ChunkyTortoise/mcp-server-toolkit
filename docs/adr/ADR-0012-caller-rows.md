@@ -48,6 +48,9 @@ with the verified `sub` before each query, in the same read-only transaction.
   run by a superuser, hides it. Revoking `SELECT` on the view does not: `PUBLIC` holds that
   grant, and two functions return the same text. The setting does not cover the
   `pg_stat_statements` extension, whose view and function need a revoke from `PUBLIC`.
+- A pooled connection keeps the text of earlier queries in `pg_prepared_statements`, literals
+  included, without the `sub`. The SQL check refuses that view. A pool made with
+  `statement_cache_size=0` keeps no such text.
 
 ## Checks
 
@@ -55,4 +58,5 @@ with the verified `sub` before each query, in the same read-only transaction.
 Postgres 16: own rows only, one pooled connection, concurrent calls, and SQL that tries to
 change the setting. [`test_postgres_client.py`](../../tests/test_database_query/test_postgres_client.py)
 covers a missing identity, a stale session value, views over the table, the `set_config()`
-revoke, with and without it, and `track_activities`, on and off.
+revoke, with and without it, `track_activities`, on and off, and
+earlier queries on a pooled connection.

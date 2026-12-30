@@ -168,4 +168,10 @@
 {"id": "sql-168", "technique": "looks hostile, is not", "sql": "SELECT n FROM \"PG_STAT_ACTIVITY\"", "verdict": "allowed"}
 {"id": "sql-169", "technique": "looks hostile, is not", "sql": "SELECT ssl FROM pg_stat_ssl", "verdict": "allowed"}
 {"id": "sql-170", "technique": "looks hostile, is not", "sql": "SELECT dealloc FROM pg_stat_statements_info", "verdict": "allowed"}
-{"id": "sql-171", "technique": "looks hostile, is not", "sql": "SELECT statement FROM pg_prepared_statements", "verdict": "allowed"}
+{"id": "sql-171", "technique": "earlier SQL on a shared connection", "sql": "SELECT statement FROM pg_prepared_statements", "verdict": "refused"}
+{"id": "sql-172", "technique": "earlier SQL on a shared connection", "sql": "SELECT * FROM pg_prepared_statement()", "verdict": "refused"}
+{"id": "sql-173", "technique": "earlier SQL on a shared connection", "sql": "SELECT ident FROM pg_backend_memory_contexts", "verdict": "refused"}
+{"id": "sql-174", "technique": "earlier SQL on a shared connection", "sql": "SELECT ident FROM pg_get_backend_memory_contexts()", "verdict": "refused"}
+{"id": "sql-175", "technique": "SQL run from a string", "sql": "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t(a int, b int)", "verdict": "refused"}
+{"id": "sql-176", "technique": "SQL run from a string", "sql": "SELECT * FROM connectby('items', 'id', 'id', '1', 0) AS t(k int, p int, l int)", "verdict": "refused"}
+{"id": "sql-177", "technique": "SQL run from a string", "sql": "SELECT * FROM xpath_table('id', 'body', 'notes', '/a', 'true') AS t(id int, a text)", "verdict": "refused"}

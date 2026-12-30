@@ -292,7 +292,24 @@ def test_session_sql_names_are_the_ones_the_catalog_has():
         "pg_stat_get_activity",
         "pg_stat_get_backend_activity",
         "pg_stat_statements",
+        "pg_prepared_statements",
+        "pg_prepared_statement",
+        "pg_backend_memory_contexts",
+        "pg_get_backend_memory_contexts",
     }
+
+
+def test_extension_functions_that_run_sql_from_a_string_are_denied():
+    """tablefunc and xml2, read from their catalogs. normal_rand runs no SQL."""
+    assert {
+        "crosstab",
+        "crosstab2",
+        "crosstab3",
+        "crosstab4",
+        "connectby",
+        "xpath_table",
+    } <= _DENIED_FUNCTIONS
+    assert "normal_rand" not in _DENIED_FUNCTIONS
 
 
 @pytest.mark.parametrize("name", sorted(_SESSION_SQL_NAMES))

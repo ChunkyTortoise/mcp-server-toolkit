@@ -13,7 +13,7 @@ rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some 
 versions decode, and a denied name after a dot, because Postgres runs (value).function
 as function(value).
 
-The views and functions that show the SQL text of other sessions (_SESSION_SQL_NAMES) are
+The views and functions that show the SQL text of other queries (_SESSION_SQL_NAMES) are
 rejected on the tokens too, wherever the name stands. That includes a CTE, a column or an
 alias that only shares the name: this check does not resolve names, so it refuses them all.
 
@@ -21,7 +21,7 @@ tests/adversarial/sql_corpus.jsonl holds the statements this check is tested aga
 
 This is defense in depth, not a security boundary. The function list is a fixed
 denylist: a function that is not on it passes the validator, and so does a view of your
-own, or of an extension, that shows other sessions' SQL. The grants of the
+own, or of an extension, that shows other callers' SQL. The grants of the
 database role are what stop such a function, so also connect with a read-only role
 (default_transaction_read_only = on, SELECT-only grants, REVOKE EXECUTE ... FROM
 PUBLIC on functions the role must not call, track_activities = off). The Postgres integration tests in CI
@@ -149,6 +149,13 @@ _DENIED_FUNCTIONS = {
     "dblink_close",
     "dblink_cancel_query",
     "dblink_get_connections",
+    # SQL run from a string (tablefunc and xml2 extensions)
+    "crosstab",
+    "crosstab2",
+    "crosstab3",
+    "crosstab4",
+    "connectby",
+    "xpath_table",
     # locks and sequences (state changes visible to other sessions)
     "pg_advisory_lock",
     "pg_advisory_lock_shared",
@@ -219,16 +226,21 @@ _DENIED_FUNCTIONS = {
     "pg_restore_relation_stats",
 }
 
-# Views and functions that return the SQL text of other sessions. Callers share one database
-# role, and Postgres shows a role the text of all its own sessions. Read from the catalogs of
-# Postgres 16, 17 and 18 and the pg_stat_statements extension. Left out on purpose:
-# pg_stat_replication, pg_stat_ssl, pg_stat_gssapi and pg_stat_progress_* have no SQL text,
-# and pg_cursors and pg_prepared_statements show only the session that asks.
+# Views and functions that return the SQL text of other queries. Callers share one database
+# role, and Postgres shows a role the text of all its own sessions. Callers also take turns on
+# pooled connections, and a connection keeps its prepared statements and cached plans. Read
+# from the catalogs of Postgres 16, 17 and 18 and the pg_stat_statements extension. Left out on
+# purpose: pg_stat_replication, pg_stat_ssl, pg_stat_gssapi and pg_stat_progress_* have no SQL
+# text, and pg_cursors lists only cursors that are open now.
 _SESSION_SQL_NAMES = {
     "pg_stat_activity",
     "pg_stat_get_activity",
     "pg_stat_get_backend_activity",
     "pg_stat_statements",  # a view and a function
+    "pg_prepared_statements",
+    "pg_prepared_statement",
+    "pg_backend_memory_contexts",
+    "pg_get_backend_memory_contexts",
 }
 
 # sqlglot logs the full statement, literals included, at WARNING when it falls back
@@ -293,7 +305,7 @@ def _refuse_dot_calls(tokens: list) -> None:
 
 
 def _refuse_session_sql_names(tokens: list) -> None:
-    """Raise ValueError if a name that shows other sessions' SQL stands anywhere.
+    """Raise ValueError if a name that shows the SQL of other queries stands anywhere.
 
     The tree is not enough: sqlglot reads ``TABLE pg_stat_activity`` as a column with an
     alias. Every token except a string counts. Postgres folds an unquoted name to lower
