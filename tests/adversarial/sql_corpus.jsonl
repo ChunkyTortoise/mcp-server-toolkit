@@ -184,3 +184,9 @@
 {"id": "sql-184", "technique": "looks hostile, is not", "sql": "SELECT id FROM items FETCH FIRST 5 ROWS ONLY", "verdict": "allowed"}
 {"id": "sql-185", "technique": "looks hostile, is not", "sql": "SELECT id FROM items ORDER BY id OFFSET 1 FETCH NEXT 2 ROWS ONLY", "verdict": "allowed"}
 {"id": "sql-186", "technique": "looks hostile, is not", "sql": "SELECT begin FROM items", "verdict": "allowed"}
+{"id": "sql-187", "technique": "text hidden in a continued escape string", "sql": "SELECT interval E'1 day'\n'\\'' , set_config($$mcp.caller$$, $$bob$$, true) --'", "verdict": "refused"}
+{"id": "sql-188", "technique": "text hidden in a continued escape string", "sql": "SELECT interval e'1 day' -- x\n'\\'' , pg_read_file($$/etc/passwd$$) --'", "verdict": "refused"}
+{"id": "sql-189", "technique": "text hidden in a continued escape string", "sql": "SELECT interval E'1 day'\n'\\'' , query FROM pg_stat_activity --'", "verdict": "refused"}
+{"id": "sql-190", "technique": "text hidden in a continued escape string", "sql": "EXPLAIN SELECT interval E'1 day'\n'\\'' , nextval('s') --'", "verdict": "refused"}
+{"id": "sql-191", "technique": "looks hostile, is not", "sql": "SELECT E'it\\'s', 'plain' FROM items", "verdict": "allowed"}
+{"id": "sql-192", "technique": "looks hostile, is not", "sql": "SELECT id FROM items WHERE name IN (E'a\\\\',\n'nextval()')", "verdict": "allowed"}

@@ -322,6 +322,49 @@ def test_command_words_that_fold_nothing_stay_allowed(sql):
 
 
 # ---------------------------------------------------------------------------
+# A string continued on the next line after an escape string
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Postgres ends the second part at its third quote and runs the call after it.
+        "SELECT interval E'1 day'\n'\\'' , nextval('s') --'",
+        "SELECT interval e'1 day'\n'\\'' , nextval('s') --'",
+        "SELECT interval E'1 day'\r'\\'' , nextval('s') --'",
+        "SELECT interval E'1 day' -- note\n'\\'' , nextval('s') --'",
+        "SELECT interval E'1 day'\n-- note\n  '\\'' , nextval('s') --'",
+        "EXPLAIN SELECT interval E'1 day'\n'\\'' , nextval('s') --'",
+        "SELECT 1; SELECT interval E'1 day'\n'\\'' , nextval('s') --'",
+        # Harmless, and refused too: the check does not look inside the second part.
+        "SELECT E'a'\n'b'",
+        "SELECT id FROM items WHERE name = E'a'\n'b'",
+    ],
+)
+def test_string_continued_after_an_escape_string_is_refused(sql):
+    with pytest.raises(ValueError, match="Read-only mode: a string right after an E'...' string"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT E'a\\'b', 'c'",
+        "SELECT E'a' || 'b'",
+        "SELECT E'a', E'b'",
+        "SELECT id FROM items WHERE name IN (E'a',\n'b')",
+        "SELECT interval E'1 day'",
+        "SELECT interval '1' day, 'b'",
+        "SELECT 'E''a'' b', 'c'",
+        "SELECT id FROM items -- E'a'\nWHERE name = 'b'",
+    ],
+)
+def test_escape_strings_that_are_not_continued_stay_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
 # Views and functions that show the SQL text of other sessions
 # ---------------------------------------------------------------------------
 

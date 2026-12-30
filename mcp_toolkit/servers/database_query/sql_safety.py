@@ -8,10 +8,11 @@ The validator is a sqlglot AST allowlist: only SELECT, set operations
 (UNION/INTERSECT/EXCEPT), VALUES and a non-executing EXPLAIN are accepted. DML/DDL
 anywhere in the tree, SELECT ... INTO, COPY, statements sqlglot cannot parse, and a
 fixed denylist of functions (file access, large objects, backend control, dblink,
-set_config) are rejected. Two spellings that hide a function name from the tree are
+set_config) are rejected. Three spellings that hide a function name from the tree are
 rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some sqlglot
-versions decode, and a denied name after a dot, because Postgres runs (value).function
-as function(value).
+versions decode, a denied name after a dot, because Postgres runs (value).function
+as function(value), and a string right after an E'...' string, which Postgres and
+sqlglot can end at different places.
 
 The views and functions that show the SQL text of other queries (_SESSION_SQL_NAMES) are
 rejected on the tokens too, wherever the name stands. That includes a CTE, a column or an
@@ -278,11 +279,12 @@ def _load_sqlglot() -> Any:
 
 
 def _check_tokens(sql: str, dialect: str) -> None:
-    """Refuse what the parse tree hides: folded text, escaped identifiers, dot calls, TABLE name."""
+    """Refuse what the parse tree hides, such as folded text, dot calls and TABLE name."""
     dialect_class = _load_sqlglot().Dialect.get_or_raise(dialect)
     with _quiet_sqlglot():
         tokens = dialect_class.tokenize(sql)
     _refuse_folded_text(tokens, dialect_class.tokenizer_class.COMMANDS)
+    _refuse_continued_escape_strings(sql, tokens)
     _refuse_unicode_identifiers(sql, tokens)
     _refuse_dot_calls(tokens)
     _refuse_session_sql_names(tokens)
@@ -303,6 +305,23 @@ def _refuse_folded_text(tokens: list, commands: set) -> None:
             continue
         if not (starts and word.text.upper() == "EXPLAIN"):
             _reject(f"'{word.text.upper()}' here")
+
+
+def _refuse_continued_escape_strings(sql: str, tokens: list) -> None:
+    """Raise ValueError if a string comes right after an E'...' string.
+
+    Postgres joins two strings with a line break between them, and reads backslash escapes in
+    the second one too if the first is E'...'. sqlglot reads the second as a plain string, so
+    the two disagree about where it ends, and a call can hide in the difference. The prefix is
+    read from sql, so the verdict does not depend on the token type sqlglot gives it.
+    """
+    for first, second in zip(tokens, tokens[1:]):
+        if (
+            first.token_type.name.endswith("STRING")
+            and sql[first.start : first.start + 2].upper() == "E'"
+            and second.token_type.name.endswith("STRING")
+        ):
+            _reject("a string right after an E'...' string")
 
 
 def _refuse_dot_calls(tokens: list) -> None:
