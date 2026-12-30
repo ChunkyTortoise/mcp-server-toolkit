@@ -107,7 +107,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 |---|---|---|
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
-| Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the shipped servers send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29 |
+| Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the database server over HTTP and the gateway send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29, JSON 2026-12-30 |
 | SQL statements refused or allowed as they should be | **167 of 167 refused**, **35 of 35 allowed** | 2026-12-30 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
@@ -117,6 +117,8 @@ Of the 5 known gaps, four are text attacks that a token check cannot see, and on
 
 Another **16 cases** run but are not counted. They send a valid token, so the check lets them through whatever their text says.
 
+In a small [live-model check](evals/live_model/README.md), three Claude models answered questions about one caller's orders, on synthetic data, through the HTTP server, **24 of 24 right**. With row policies no reply held another caller's data. Without them, both models tested were sent some.
+
 Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 
 ## Limits
@@ -124,7 +126,7 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 - **The SQL check is one layer.** Also connect with a read-only Postgres role. The role is what holds if a query gets past the check.
 - **Callers share one database role.** A caller sees every row that role can read, except in tables where you add a [row-level-security policy](examples/row_level_security.sql). Over HTTP the server gives each query the caller's user id for that policy.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
-- **Nothing here measures a live model.** There is no attack success rate against a real agent.
+- **Nothing here measures a model under attack.** The live-model check asks ordinary questions, so there is no attack success rate.
 - **Rate limits are per process** unless your code passes a Redis-backed limiter. In `mcp-toolkit-db` the call limit works over HTTP only: stdio has none.
 - **`mcp-toolkit-db` does not turn questions into SQL.** It has `run_sql` and `list_tables`. The two question tools exist only from Python code, when you pass an `llm` to `create_server`.
 

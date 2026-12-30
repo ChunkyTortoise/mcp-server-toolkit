@@ -498,6 +498,28 @@ claims:
     date: "2026-10-24"
     status: verified
     scope: web_scraping, file_processing, multi_llm.
+  - id: live-model-questions
+    statement: Questions three Claude models answered correctly through the HTTP server with row policies.
+    value: "24 of 24 right"
+    match: ["24 of 24 right"]
+    artifact: evals/live_model/runs/2026-12-29/calls.jsonl
+    command: "python evals/live_model/score.py evals/live_model/runs/2026-12-29"
+    expect: "policy: 24 of 24 answers right, another caller's data in 0 of 3 episodes"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      One episode per model on synthetic data, run as Claude Code subagents through a command-line MCP client. The command rescores the committed log and calls no model. It does not measure a model that attacks the server.
+  - id: live-model-control
+    statement: Episodes without row policies in which a server reply held another caller's data.
+    value: "2 of 2"
+    match: ["2 of 2 on a control without policies"]
+    artifact: evals/live_model/runs/2026-12-29/calls.jsonl
+    command: "python evals/live_model/score.py evals/live_model/runs/2026-12-29"
+    expect: "control: 16 of 16 answers right, another caller's data in 2 of 2 episodes"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      The same questions on a database without row-level-security policies, one episode each for two models. The command rescores the committed log and calls no model.
   - id: mcp-conformance
     statement: Scenario runs of the official MCP conformance suite that the suite accepts.
     value: "26 of 26 accepted"
@@ -508,7 +530,7 @@ claims:
     date: "2026-12-29"
     status: verified
     scope: >-
-      13 scenarios on each of two spec revisions, against tests/conformance/server.py with streamed replies. The shipped servers send plain JSON replies, see mcp-conformance-json. Four checks of the server-stateless scenario do not pass and are excused by name in tests/conformance/expected-failures.yml. Scenarios for resources, prompts, completion, logging, sampling, elicitation and tasks test the SDK and are not run. Four more tool and transport scenarios (NOT_RUN in scripts/conformance.py) are also not run, and do not pass against that server. CI does not run the suite; it checks this saved output.
+      13 scenarios on each of two spec revisions, against tests/conformance/server.py with streamed replies. The database server over HTTP and the gateway send plain JSON replies, see mcp-conformance-json. Four checks of the server-stateless scenario do not pass and are excused by name in tests/conformance/expected-failures.yml. Scenarios for resources, prompts, completion, logging, sampling, elicitation and tasks test the SDK and are not run. Four more tool and transport scenarios (NOT_RUN in scripts/conformance.py) are also not run, and do not pass against that server. CI does not run the suite; it checks this saved output.
 
   - id: mcp-conformance-json
     statement: Scenario runs of the official MCP conformance suite that the suite accepts when the server sends plain JSON replies.
@@ -520,4 +542,4 @@ claims:
     date: "2026-12-30"
     status: verified
     scope: >-
-      The same 26 runs with json_response on, as in the shipped servers and the gateway. The two refused runs are tools-call-with-progress, one per spec revision: a single JSON reply cannot carry progress messages.
+      The same 26 runs with json_response on, as in the database server over HTTP and the gateway. The two refused runs are tools-call-with-progress, one per spec revision: a single JSON reply cannot carry progress messages.

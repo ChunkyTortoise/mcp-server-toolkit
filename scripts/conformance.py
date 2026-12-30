@@ -1,7 +1,7 @@
 """Run the official MCP conformance suite against guarded and traced tools and the bearer check.
 
     python scripts/conformance.py            # both spec revisions, needs node and npx
-    python scripts/conformance.py --json     # plain JSON replies, as the shipped servers send
+    python scripts/conformance.py --json     # plain JSON replies, as the gateway sends
     python scripts/conformance.py --write    # also rewrite the report in docs/assets
 
 Without --json the server streams its replies. With it, a call gets one JSON reply that has no
