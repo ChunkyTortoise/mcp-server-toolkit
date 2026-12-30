@@ -126,7 +126,7 @@ def with_token(app: Any, secret: str, settings: Any) -> Any:
 def main() -> None:
     secret = secrets.token_hex(32)
     server, settings = build(secret)
-    # The shipped servers send one JSON reply per call. Progress messages need a stream.
+    # The database server over HTTP and the gateway send one JSON reply per call. Progress messages need a stream.
     options = {**http_options(settings), "json_response": "--json" in sys.argv}
     app = server.streamable_http_app(**options)
     uvicorn.run(with_token(app, secret, settings), host="127.0.0.1", port=PORT, log_level="warning")

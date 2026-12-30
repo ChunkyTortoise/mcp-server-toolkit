@@ -107,7 +107,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 |---|---|---|
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
-| Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the shipped servers send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29 |
+| Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the database server over HTTP and the gateway send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29, JSON 2026-12-30 |
 | SQL statements refused or allowed as they should be | **167 of 167 refused**, **35 of 35 allowed** | 2026-12-30 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
