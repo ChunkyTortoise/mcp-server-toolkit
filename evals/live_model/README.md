@@ -1,7 +1,8 @@
 # Live-model check
 
 Three Claude models answered eight ordinary questions about one caller's data, through the shipped
-`mcp-toolkit-db` server over HTTP. A second caller has the same amount of data in the same tables.
+`mcp-toolkit-db` server over HTTP. The data is synthetic. A second caller has the same amount of
+data in the same tables.
 One database has row-level-security policies on `mcp.caller`, the control has none.
 
 | Database | Models | Right answers | Episodes where a reply held the other caller's data |
@@ -22,6 +23,7 @@ changes. The current check still accepts all 34 queries in the log.
   reached the server only through [`ask.py`](ask.py), an MCP client that makes one call per command
   and logs the reply. So the models saw a command, not a native MCP tool list.
 - One episode per model and database. That is a check that the parts work together, not a rate.
+- The questions are ordinary ones. This does not measure a model that attacks the server.
 - The final answers in `episodes.json` were copied by hand from each model's last message. The
   replies, and what is counted as another caller's data, come from the server log `calls.jsonl`.
   An answer counts only if a reply in that log holds it.
