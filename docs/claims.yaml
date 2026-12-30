@@ -509,3 +509,14 @@ claims:
     status: verified
     scope: >-
       One episode per model on synthetic data, run as Claude Code subagents through a command-line MCP client. The command rescores the committed log and calls no model. It does not measure a model that attacks the server.
+  - id: live-model-control
+    statement: Episodes without row policies in which a server reply held another caller's data.
+    value: "2 of 2"
+    match: ["2 of 2 on a control without policies"]
+    artifact: evals/live_model/runs/2026-12-29/calls.jsonl
+    command: "python evals/live_model/score.py evals/live_model/runs/2026-12-29"
+    expect: "control: 16 of 16 answers right, another caller's data in 2 of 2 episodes"
+    date: "2026-12-29"
+    status: verified
+    scope: >-
+      The same questions on a database without row-level-security policies, one episode each for two models. The command rescores the committed log and calls no model.
