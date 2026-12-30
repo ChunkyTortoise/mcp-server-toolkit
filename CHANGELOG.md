@@ -85,7 +85,9 @@ All notable changes to mcp-server-toolkit are documented here.
 - `database_query`: the SQL check refuses a statement when sqlglot keeps part of it as unread text, except after a leading `EXPLAIN`, whose text is checked on its own.
 - `database_query`: the SQL check refuses a string that comes right after an `E'...'` string. Postgres and sqlglot could end the second string at different places, so a denied function could run unseen, within the limits of the database role.
 - `database_query`: the SQL check now also splits each statement by Postgres's own rules for strings, names and comments (`postgres_lexer.py`), and refuses it if sqlglot splits it differently. A name with a non-ASCII space in it, often pasted from a web page, is one such case.
-- A written corpus of 198 SQL statements for the read-only check (`tests/adversarial/sql_corpus.jsonl`).
+- `database_query`: the SQL check refuses a denied function name before an opening parenthesis wherever it stands. sqlglot read some calls as an alias, as in `SELECT 1 join limit nextval(1)`, so they passed the check and ran within the limits of the database role. The read-only transaction of `run_sql` still stopped the ones that write. A CTE or alias with such a name and a list of columns is refused too.
+- `database_query`: the SQL check refuses `EXPLAIN` of an `EXPLAIN`, which Postgres refuses as well. Each one made the check read the statement again.
+- A written corpus of 202 SQL statements for the read-only check (`tests/adversarial/sql_corpus.jsonl`).
 - `APIKeyAuth.register_key(scopes=[])` grants no scope. Before, an empty list silently became `["read"]`; only an omitted `scopes` does now.
 - `cached_tool` keys on the server name and the registered tool name. Before, two tools built by one factory function shared entries and could return each other's results.
 - Servers that share one `rate_limiter` keep separate allowances for tools of the same name, and an id passed as an argument never counts against a caller verified over HTTP.

@@ -31,7 +31,13 @@ _LEXEME = re.compile(
     | (?P<quoted_name>(?:[uU]&)?"(?:[^"]|"")*"(?!"))
     | (?P<dollar_string>\$(?:[{_NAME_START}][{_NAME_START}0-9]*)?\$)
     | (?P<name>{_NAME})
-    | (?P<number>\$?[0-9][{_NAME_START}0-9$]*)
+    | (?P<dot_dot>\.\.)
+    | (?P<number>
+        (?: \$[0-9]+
+          | (?:[0-9][0-9_]*(?:\.(?!\.)[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?
+        )
+        [{_NAME_START}0-9$]*
+      )
     """,
     re.VERBOSE,
 )
@@ -45,7 +51,7 @@ _STRING_REST = {
 # A string goes on after white space that has a line break. -- comments may stand in it.
 _CONTINUED = re.compile(r"[ \t\f\v]*(?:--[^\n\r]*)?[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'")
 _KEYWORD_PHRASE = re.compile(r"\w+(?:\s+\w+)+", re.ASCII)
-_PLAIN_NUMBER = re.compile(r"\$[0-9]+|[0-9]\w*", re.ASCII)
+_PLAIN_NUMBER = re.compile(r"\$[0-9]+|[\w.+-]+", re.ASCII)
 
 
 class Lexeme(NamedTuple):
@@ -69,6 +75,9 @@ def scan(sql: str) -> Iterator[Lexeme]:
             continue
         kind, end = match.lastgroup, match.end()
         if kind == "space":
+            at = end
+        elif kind == "dot_dot":
+            yield Lexeme("symbol", at, end)
             at = end
         elif kind == "line_comment":
             yield Lexeme("comment", at, end)
@@ -104,7 +113,7 @@ def scan(sql: str) -> Iterator[Lexeme]:
         elif kind == "number":
             # Before Postgres 15, 1$$ and 1E'...' were a number and the start of a string, and
             # $1a was a parameter and a name. Now they are errors.
-            if not _PLAIN_NUMBER.fullmatch(match.group()) or sql[end : end + 1] in ("'", '"'):
+            if not _PLAIN_NUMBER.fullmatch(match.group()) or sql[end : end + 1] == "'":
                 yield Lexeme("unclear", at, end)
                 return
             yield Lexeme("number", at, end)

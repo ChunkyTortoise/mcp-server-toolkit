@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -414,6 +415,8 @@ def test_a_parameter_is_never_the_start_of_a_dollar_quote():
         "SELECT a$1, _b, \u00e9t\u00e9, \"\u540d \u00a0\" FROM items WHERE id = $1 AND n = $2::int",
         "SELECT 'a\u00a0b', 1 -- \u00a0\u2028",
         "SELECT 1e5, 1.5E-3, .5, 1., 0x1F, 1_000, -1, - -1",
+        "SELECT 1.E-3, 1.e5, 1.e+5, 1.",
+        'SELECT 1"a", $1"b"',
         "SELECT j->'a'->>'b', j #>> '{a,b}', j @> '{}', j ? 'k', a || b, a[1:2], c::text FROM t",
         "SELECT a !~* 'x', ~b, @ c, a <-> b, |/ 4, a # b FROM t",
         "SELECT g, count(*) FROM t GROUP\n BY g ORDER  BY g",
@@ -426,6 +429,61 @@ def test_a_parameter_is_never_the_start_of_a_dollar_quote():
 )
 def test_text_that_both_split_the_same_way_stays_allowed(sql):
     validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# Calls that sqlglot reads as something else
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # sqlglot reads a parameter, and a table with an alias, where Postgres runs a call.
+        "SELECT @nextval(a) FROM (SELECT 'sq'::regclass a) t",
+        "SELECT 1 join limit nextval(16384)",
+        "SELECT 1 join lateral offset nextval(16384)",
+        'SELECT 1 join limit "nextval" /* note */ (16384)',
+        "SELECT 1 join limit NextVal\n(16384)",
+        "EXPLAIN SELECT 1 join limit nextval(16384)",
+        # Harmless, and refused too: the check does not tell a list of columns from a call.
+        "WITH nextval(a) AS (SELECT 1) SELECT a FROM nextval",
+    ],
+)
+def test_a_denied_name_before_a_parenthesis_is_refused_wherever_it_stands(sql):
+    with pytest.raises(ValueError, match="Read-only mode: function 'nextval'"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT nextval, (a) FROM t",
+        "SELECT nextval FROM t WHERE (a = 1)",
+        "SELECT count(*), 'nextval(1)' FROM t",
+        "SELECT a -- nextval\n, (b) FROM t",
+    ],
+)
+def test_a_denied_name_that_is_not_called_stays_allowed(sql):
+    validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "EXPLAIN EXPLAIN SELECT 1",
+        "EXPLAIN (COSTS OFF) explain SELECT 1",
+        "EXPLAIN /* note */ EXPLAIN SELECT 1",
+        "SELECT 1; EXPLAIN VERBOSE EXPLAIN SELECT 1",
+        "EXPLAIN " * 100 + "SELECT " + ", ".join(["1"] * 20_000),
+    ],
+    ids=["two", "options", "comment", "second", "many"],
+)
+def test_explain_of_an_explain_is_refused(sql):
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match="Read-only mode: EXPLAIN of an EXPLAIN"):
+        validate_read_only(sql)
+    assert time.perf_counter() - start < 2
 
 
 # ---------------------------------------------------------------------------

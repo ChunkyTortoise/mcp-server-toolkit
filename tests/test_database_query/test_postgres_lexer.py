@@ -25,6 +25,11 @@ def _parts(sql):
         ("'a' /*x*/\n'b'", [("quoted", "'a'"), ("comment", "/*x*/"), ("quoted", "'b'")]),
         ("'a''b' N'c' U&'d' xe'f'", [("quoted", "'a''b'"), ("quoted", "N'c'")]
          + [("quoted", "U&'d'"), ("name", "xe"), ("quoted", "'f'")]),
+        ("1.E-3 1.e5 .5 1.", [("number", "1.E-3"), ("number", "1.e5"), ("number", ".5"), ("number", "1.")]),
+        ("1e+1.e5", [("number", "1e+1"), ("symbol", "."), ("name", "e5")]),
+        ("1..5", [("number", "1"), ("symbol", ".."), ("number", "5")]),
+        ("a.b", [("name", "a"), ("symbol", "."), ("name", "b")]),
+        ('1"a"', [("number", "1"), ("quoted", '"a"')]),
         # Two quotes are not an escape in a bit string, so this is two strings.
         ("B'1''0' c", [("quoted", "B'1'"), ("quoted", "'0'"), ("name", "c")]),
         ('"a""b" U&"c"', [("quoted", '"a""b"'), ("quoted", 'U&"c"')]),
@@ -37,7 +42,7 @@ def test_scan_follows_postgres(sql, parts):
 @pytest.mark.parametrize(
     "sql",
     ["'a", "'a''", r"E'a\'", "'a'\n'b", '"a', "/* a", "/*/* a */", "$$a", "$a$ $A$", "1$$a$$"]
-    + ["1E'a'", "1'a'", '1"a"', "$1a", "$1$$a$$", "1\u00a0"],
+    + ["1E'a'", "1'a'", "1.e5'a'", "1.E'a'", "1.e5$$", "$1a", "$1$$a$$", "1\u00a0"],
 )
 def test_text_that_never_ends_or_is_unclear_stops_the_scan(sql):
     parts = _parts(sql)

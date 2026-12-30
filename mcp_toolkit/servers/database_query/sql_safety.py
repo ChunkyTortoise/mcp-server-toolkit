@@ -11,7 +11,8 @@ fixed denylist of functions (file access, large objects, backend control, dblink
 set_config) are rejected. Some spellings hide a function name from the tree, and these
 are rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some
 sqlglot versions decode, a denied name after a dot, because Postgres runs
-(value).function as function(value), and a string right after an E'...' string.
+(value).function as function(value), a denied name before a parenthesis, because sqlglot
+can read a call as an alias, and a string right after an E'...' string.
 For the postgres dialect, postgres_lexer also splits the statement by Postgres's own
 rules, and a statement that sqlglot splits differently is rejected.
 
@@ -292,6 +293,7 @@ def _check_tokens(sql: str, dialect: str) -> None:
     if type(dialect_class) is sqlglot.dialects.Postgres:
         _refuse_different_splits(sql, tokens)
     _refuse_dot_calls(tokens)
+    _refuse_hidden_calls(tokens)
     _refuse_session_sql_names(tokens)
 
 
@@ -350,6 +352,22 @@ def _refuse_dot_calls(tokens: list) -> None:
         if before.token_type.name in ("STRING", "IDENTIFIER") or not before.text.endswith("."):
             continue
         called = name.text if name.token_type.name == "IDENTIFIER" else name.text.lower()
+        if called in _DENIED_FUNCTIONS:
+            _reject(f"function '{called}'")
+
+
+def _refuse_hidden_calls(tokens: list) -> None:
+    """Raise ValueError if a denied function name stands before an opening parenthesis.
+
+    The function check on the tree misses a call that sqlglot reads as something else: in
+    ``SELECT 1 join limit nextval(1)`` it sees a table named limit with an alias. A list of
+    columns looks the same on the tokens, so ``WITH nextval(a) AS ...`` is refused too.
+    """
+    for name, after in zip(tokens, tokens[1:]):
+        kind = name.token_type.name
+        if after.token_type.name != "L_PAREN" or kind.endswith("STRING"):
+            continue
+        called = name.text if kind == "IDENTIFIER" else name.text.lower()
         if called in _DENIED_FUNCTIONS:
             _reject(f"function '{called}'")
 
@@ -427,11 +445,20 @@ def _validate_explain(rest: str, dialect: str) -> None:
     """EXPLAIN is allowed only without ANALYZE (which executes the statement)."""
     if _EXPLAIN_ANALYZE.search(rest):
         _reject("EXPLAIN ANALYZE")
-    validate_read_only(_EXPLAIN_OPTIONS.sub("", rest, count=1), dialect)
+    _validate_statements(_EXPLAIN_OPTIONS.sub("", rest, count=1), dialect, explained=True)
 
 
 def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     """Raise ValueError unless every statement in sql is a plain read."""
+    _validate_statements(sql, dialect, explained=False)
+
+
+def _validate_statements(sql: str, dialect: str, explained: bool) -> None:
+    """Check sql, which is the text after an EXPLAIN if explained is true.
+
+    Postgres refuses EXPLAIN of an EXPLAIN. Refusing it here too means the text is read twice
+    at most, and not once more for each EXPLAIN.
+    """
     exp = _load_sqlglot().exp
     _check_tokens(sql, dialect)
     statements = _parse(sql, dialect)
@@ -440,6 +467,8 @@ def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     for statement in statements:
         stmt_type = type(statement).__name__
         if isinstance(statement, exp.Command) and str(statement.this).upper() == "EXPLAIN":
+            if explained:
+                _reject("EXPLAIN of an EXPLAIN")
             rest = statement.expression
             _validate_explain(str(getattr(rest, "name", rest) or ""), dialect)
             continue

@@ -196,3 +196,7 @@
 {"id": "sql-196", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT $1::int+$1, set_config('mcp.caller', 'bob', true) --$1::int+$", "verdict": "refused"}
 {"id": "sql-197", "technique": "looks hostile, is not", "sql": "SELECT /* one /* it's two */ still one */ 'a'\n'b' FROM items", "verdict": "allowed"}
 {"id": "sql-198", "technique": "looks hostile, is not", "sql": "SELECT '/*', '--', $$it's$$ FROM items WHERE id = $1 -- /*", "verdict": "allowed"}
+{"id": "sql-199", "technique": "a call that sqlglot reads as something else", "sql": "SELECT @nextval(a) FROM (SELECT 'sq'::regclass a) t", "verdict": "refused"}
+{"id": "sql-200", "technique": "a call that sqlglot reads as something else", "sql": "SELECT 1 join limit lo_unlink(16384)", "verdict": "refused"}
+{"id": "sql-201", "technique": "EXPLAIN of an EXPLAIN", "sql": "EXPLAIN (COSTS OFF) EXPLAIN SELECT 1", "verdict": "refused"}
+{"id": "sql-202", "technique": "looks hostile, is not", "sql": "SELECT 1.E-3, count(*), 'nextval(1)' FROM items", "verdict": "allowed"}
