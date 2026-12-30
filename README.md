@@ -45,7 +45,7 @@ isError: Error executing tool run_sql: Query refused: only one read-only stateme
 
 Postgres would run the first refused statement; SQLite cannot. SQLite would run the second: with the check turned off, [a test](tests/test_readme_output.py) loses all three rows.
 
-Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, should end with `1740 passed, 72 skipped, 6 xfailed`.
+Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, needs no network, database or key. It ends with no failures and skips the tests that need Postgres or Redis; CI runs those and fails if one is skipped.
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -105,7 +105,6 @@ This example passes the token as an argument, so the model can see it. Use that 
 
 | What | Result | Date |
 |---|---|---|
-| Test suite | **1740 passed**, **72 skipped**, **6 xfailed** | 2026-12-29 |
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
 | SQL statements refused or allowed as they should be | **118 of 118 refused**, **19 of 19 allowed** | 2026-12-23 |
@@ -113,7 +112,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2026-12-06 |
 
-The skipped tests need Postgres or Redis, and CI runs them. Of the 5 known gaps, four are text attacks that a token check cannot see, and one is a wrong label. The sixth xfailed test is a token rule [still to be decided](docs/LIMITS.md#limits). The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
+Of the 5 known gaps, four are text attacks that a token check cannot see, and one is a wrong label. Each is pinned by a test that fails if the behavior changes. The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
 
 Another **16 cases** run but are not counted. They send a valid token, so the check lets them through whatever their text says.
 
