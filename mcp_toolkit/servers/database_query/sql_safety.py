@@ -1,7 +1,8 @@
 """Shared SQL safety checks for the database_query server.
 
-One read-only validator serves every path (PostgresClient.fetch, vector_search and
-SQLGenerator.validate), so the same SQL gets the same verdict everywhere.
+One read-only validator serves every path, so a statement gets the same verdict
+everywhere. run_sql, PostgresClient.fetch_bounded and SQLGenerator.validate also refuse
+more than one statement (validate_single_read). PostgresClient.fetch does not.
 
 The validator is a sqlglot AST allowlist: only SELECT, set operations
 (UNION/INTERSECT/EXCEPT), VALUES and a non-executing EXPLAIN are accepted. DML/DDL

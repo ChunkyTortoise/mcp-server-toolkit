@@ -53,6 +53,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- `explain_query` refuses generated SQL that holds more than one statement, as `run_sql` and `query_database` already did. Before, it showed two reads such as `SELECT 1; SELECT 2` as valid SQL. `SQLGenerator.validate()` and `generate_and_validate()` now apply the same one-statement rule.
 - The README reported the adversarial corpus as one figure over cases to block and cases to let through. The two are now counted apart: 20 of 24 blocked, 4 of 5 passed. 16 cases that the gate cannot fail still run and are not counted. Case inj-07 now carries a well-formed token signed with another secret; before, it was refused as malformed and never reached the signature check.
 - `mcp-toolkit-gateway`: a call refused for its scope no longer uses up the caller's rate limit. Both example tools now use `guarded_tool`, which checks the scope first.
 - `mcp-toolkit-db`: `--help` says that the command has only `run_sql` and `list_tables`, and that stdio has no call limit. Over stdio the server also prints the second point to stderr when it starts.
