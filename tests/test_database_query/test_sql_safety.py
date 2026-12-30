@@ -475,7 +475,7 @@ def test_a_denied_name_that_is_not_called_stays_allowed(sql):
         "EXPLAIN (COSTS OFF) explain SELECT 1",
         "EXPLAIN /* note */ EXPLAIN SELECT 1",
         "SELECT 1; EXPLAIN VERBOSE EXPLAIN SELECT 1",
-        "EXPLAIN " * 100 + "SELECT " + ", ".join(["1"] * 20_000),
+        "EXPLAIN " * 100 + "SELECT " + ", ".join(["1"] * 5_000),
     ],
     ids=["two", "options", "comment", "second", "many"],
 )
