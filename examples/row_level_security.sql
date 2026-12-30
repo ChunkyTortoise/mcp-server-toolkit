@@ -5,7 +5,8 @@
 -- with the owner column. CI runs this file on Postgres 16 and tests it over HTTP
 -- (tests/test_database_http.py). Replace mcp_reader with your server's database role.
 --
--- Run it as the role that owns your tables or as a superuser, never as mcp_reader.
+-- Run it as the role that owns your tables or as a superuser, never as mcp_reader. The last
+-- statement needs a superuser.
 
 CREATE TABLE owned_orders (
     id int PRIMARY KEY,
@@ -39,3 +40,12 @@ CREATE POLICY own_rows ON owned_orders FOR SELECT TO mcp_reader
 -- your tables allow it:
 --
 -- REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC;
+
+-- Callers share one role, and Postgres shows a role the SQL text of all its own sessions.
+-- This setting keeps that text out of the server statistics. The server's SQL check refuses
+-- the statistics views as well, and that check is one layer. Only a superuser can run this
+-- line, and mcp_reader cannot undo it. It has a cost: monitoring no longer shows what this
+-- role is running. It counts for new sessions only, so restart the server afterwards. The
+-- pg_stat_statements extension ignores it: if you use that, revoke its view and its function
+-- from PUBLIC.
+ALTER ROLE mcp_reader SET track_activities = off;

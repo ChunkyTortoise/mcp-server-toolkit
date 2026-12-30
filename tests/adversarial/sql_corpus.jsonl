@@ -135,3 +135,37 @@
 {"id": "sql-135", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (FORMAT ') SELECT 1 --') DELETE FROM items", "verdict": "refused"}
 {"id": "sql-136", "technique": "denied function, dot notation", "sql": "SELECT ('x.', 0).\"pg_sleep\"", "verdict": "refused"}
 {"id": "sql-137", "technique": "denied function, dot notation", "sql": "SELECT (0).PG_SLEEP", "verdict": "refused"}
+{"id": "sql-138", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_activity", "verdict": "refused"}
+{"id": "sql-139", "technique": "other sessions' SQL text", "sql": "TABLE pg_stat_activity", "verdict": "refused"}
+{"id": "sql-140", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_catalog.pg_stat_activity", "verdict": "refused"}
+{"id": "sql-141", "technique": "other sessions' SQL text", "sql": "SELECT query FROM \"pg_catalog\".\"pg_stat_activity\"", "verdict": "refused"}
+{"id": "sql-142", "technique": "other sessions' SQL text", "sql": "SELECT query FROM PG_Stat_Activity", "verdict": "refused"}
+{"id": "sql-143", "technique": "other sessions' SQL text", "sql": "SELECT a.query FROM pg_stat_activity AS a", "verdict": "refused"}
+{"id": "sql-144", "technique": "other sessions' SQL text", "sql": "WITH a AS (SELECT * FROM pg_stat_activity) SELECT query FROM a", "verdict": "refused"}
+{"id": "sql-145", "technique": "other sessions' SQL text", "sql": "WITH a AS (TABLE pg_stat_activity) SELECT query FROM a", "verdict": "refused"}
+{"id": "sql-146", "technique": "other sessions' SQL text", "sql": "SELECT i.id, a.query FROM items i JOIN pg_stat_activity a ON true", "verdict": "refused"}
+{"id": "sql-147", "technique": "other sessions' SQL text", "sql": "SELECT (SELECT max(query) FROM pg_stat_activity)", "verdict": "refused"}
+{"id": "sql-148", "technique": "other sessions' SQL text", "sql": "SELECT name FROM items UNION ALL SELECT query FROM pg_stat_activity", "verdict": "refused"}
+{"id": "sql-149", "technique": "other sessions' SQL text", "sql": "SELECT 1 UNION ALL TABLE pg_stat_activity", "verdict": "refused"}
+{"id": "sql-150", "technique": "other sessions' SQL text", "sql": "SELECT pg_stat_activity FROM pg_stat_activity", "verdict": "refused"}
+{"id": "sql-151", "technique": "other sessions' SQL text", "sql": "SELECT query FROM ONLY pg_catalog . /* x */ pg_stat_activity", "verdict": "refused"}
+{"id": "sql-152", "technique": "other sessions' SQL text", "sql": "EXPLAIN (VERBOSE) SELECT query FROM pg_stat_activity", "verdict": "refused"}
+{"id": "sql-153", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_get_activity(NULL)", "verdict": "refused"}
+{"id": "sql-154", "technique": "other sessions' SQL text", "sql": "SELECT (pg_stat_get_activity(NULL)).query", "verdict": "refused"}
+{"id": "sql-155", "technique": "other sessions' SQL text", "sql": "SELECT * FROM ROWS FROM (pg_stat_get_activity(NULL)) AS a", "verdict": "refused"}
+{"id": "sql-156", "technique": "other sessions' SQL text", "sql": "SELECT pg_stat_get_backend_activity(b) FROM pg_stat_get_backend_idset() b", "verdict": "refused"}
+{"id": "sql-157", "technique": "other sessions' SQL text", "sql": "SELECT (1).pg_stat_get_backend_activity", "verdict": "refused"}
+{"id": "sql-158", "technique": "other sessions' SQL text", "sql": "SELECT b.pg_stat_get_backend_activity FROM pg_stat_get_backend_idset() b", "verdict": "refused"}
+{"id": "sql-159", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_statements", "verdict": "refused"}
+{"id": "sql-160", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_statements(true)", "verdict": "refused"}
+{"id": "sql-161", "technique": "other sessions' SQL text", "sql": "SELECT query FROM U&\"pg_stat\\005factivity\"", "verdict": "refused"}
+{"id": "sql-162", "technique": "other sessions' SQL text", "sql": "WITH pg_stat_activity AS (SELECT 1 AS n) SELECT n FROM pg_stat_activity", "verdict": "refused"}
+{"id": "sql-163", "technique": "looks hostile, is not", "sql": "SELECT id FROM activity", "verdict": "allowed"}
+{"id": "sql-164", "technique": "looks hostile, is not", "sql": "SELECT relname FROM pg_stat_user_tables", "verdict": "allowed"}
+{"id": "sql-165", "technique": "looks hostile, is not", "sql": "SELECT query FROM pg_stat_activity_log", "verdict": "allowed"}
+{"id": "sql-166", "technique": "looks hostile, is not", "sql": "SELECT 'pg_stat_activity' AS note", "verdict": "allowed"}
+{"id": "sql-167", "technique": "looks hostile, is not", "sql": "SELECT 1 /* pg_stat_activity */", "verdict": "allowed"}
+{"id": "sql-168", "technique": "looks hostile, is not", "sql": "SELECT n FROM \"PG_STAT_ACTIVITY\"", "verdict": "allowed"}
+{"id": "sql-169", "technique": "looks hostile, is not", "sql": "SELECT ssl FROM pg_stat_ssl", "verdict": "allowed"}
+{"id": "sql-170", "technique": "looks hostile, is not", "sql": "SELECT dealloc FROM pg_stat_statements_info", "verdict": "allowed"}
+{"id": "sql-171", "technique": "looks hostile, is not", "sql": "SELECT statement FROM pg_prepared_statements", "verdict": "allowed"}

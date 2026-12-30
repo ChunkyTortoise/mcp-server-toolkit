@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from contextlib import asynccontextmanager
 
 import pytest
 import pytest_asyncio
@@ -703,24 +704,164 @@ async def test_integration_explain_returns_the_plan(reader_pool):
     assert "items" in "\n".join(r["QUERY PLAN"] for r in rows)
 
 
+@asynccontextmanager
+async def _reader_track_activities(admin_pool, action):
+    """Run ALTER ROLE for new mcp_reader sessions, then put back what was there."""
+    # examples/row_level_security.sql turns the setting off, so each test picks its own value.
+    config = await admin_pool.fetchval(
+        "SELECT rolconfig FROM pg_roles WHERE rolname = 'mcp_reader'"
+    )
+    before = [c.split("=", 1)[1] for c in config or [] if c.startswith("track_activities=")]
+    try:
+        await admin_pool.execute(f"ALTER ROLE mcp_reader {action}")
+        yield
+    finally:
+        restore = f"SET track_activities = {before[0]}" if before else "RESET track_activities"
+        await admin_pool.execute(f"ALTER ROLE mcp_reader {restore}")
+
+
+@pytest_asyncio.fixture
+async def track_activities_default(admin_pool):
+    async with _reader_track_activities(admin_pool, "RESET track_activities"):
+        yield
+
+
+@pytest_asyncio.fixture
+async def track_activities_off(admin_pool):
+    async with _reader_track_activities(admin_pool, "SET track_activities = off"):
+        yield
+
+
+SESSION_SQL_PATHS = {
+    "view": "SELECT query FROM pg_stat_activity",
+    "function": "SELECT query FROM pg_stat_get_activity(NULL)",
+    "backend function": (
+        "SELECT pg_stat_get_backend_activity(b) AS query FROM pg_stat_get_backend_idset() b"
+    ),
+}
+
+
+async def _paths_that_show_another_session(sentinel):
+    """No SQL check: which paths show one new reader session the last SQL of another."""
+    import asyncpg
+
+    shown = {}
+    other = await asyncpg.connect(DATABASE_URL)
+    looking = await asyncpg.connect(DATABASE_URL)
+    try:
+        await other.fetchval(f"SELECT '{sentinel}'")
+        for path, sql in SESSION_SQL_PATHS.items():
+            try:
+                rows = await looking.fetch(sql)
+            except asyncpg.InsufficientPrivilegeError:
+                shown[path] = "denied"
+            else:
+                shown[path] = any(sentinel in (r["query"] or "") for r in rows)
+    finally:
+        await other.close()
+        await looking.close()
+    return shown
+
+
 @pytestmark_integration
-async def test_integration_not_blocked_same_role_sees_other_sessions_sql(reader_pool):
-    """not blocked: pg_stat_activity shows SQL from other sessions of the same role."""
+async def test_integration_not_blocked_same_role_sees_other_sessions_sql(
+    track_activities_default, reader_pool
+):
+    """not blocked by the database: with default role settings and no SQL check,
+    pg_stat_activity shows SQL from other sessions of the same role."""
     import asyncio
 
-    async with reader_pool.acquire() as other:
+    async with reader_pool.acquire() as other, reader_pool.acquire() as looking:
         running = asyncio.create_task(
             other.fetchval("SELECT 'pgsa-sentinel-55e1' FROM pg_sleep(1)")
         )
         await asyncio.sleep(0.3)
-        rows, _ = await PostgresClient(pool=reader_pool).fetch_bounded(
+        rows = await looking.fetch(
             "SELECT query FROM pg_stat_activity "
-            "WHERE pid <> pg_backend_pid() AND state = 'active'",
-            max_rows=50,
+            "WHERE pid <> pg_backend_pid() AND state = 'active'"
         )
         await running
-    print("not blocked: revoke pg_stat_activity or use one role per caller")
+    print("not blocked: set track_activities = off for the role, or use one role per caller")
     assert any("pgsa-sentinel-55e1" in r["query"] for r in rows)
+
+
+@pytestmark_integration
+@pytest.mark.parametrize("path", SESSION_SQL_PATHS)
+async def test_integration_check_refuses_other_sessions_sql(path, reader_pool):
+    client = PostgresClient(pool=reader_pool)
+    with pytest.raises(ValueError, match="Read-only mode"):
+        await client.fetch_bounded(SESSION_SQL_PATHS[path], max_rows=50)
+
+
+@pytestmark_integration
+async def test_integration_revokes_do_not_hide_other_sessions_sql(
+    track_activities_default, admin_pool
+):
+    """PUBLIC holds the grant on the view, and a grant on the view does not cover the functions."""
+    every_path = dict.fromkeys(SESSION_SQL_PATHS, True)
+    assert await _paths_that_show_another_session("revoke-sentinel-0") == every_path
+    await admin_pool.execute("REVOKE SELECT ON pg_catalog.pg_stat_activity FROM mcp_reader")
+    assert await _paths_that_show_another_session("revoke-sentinel-1") == every_path
+    try:
+        await admin_pool.execute("REVOKE SELECT ON pg_catalog.pg_stat_activity FROM PUBLIC")
+        shown = await _paths_that_show_another_session("revoke-sentinel-2")
+    finally:
+        await admin_pool.execute("GRANT SELECT ON pg_catalog.pg_stat_activity TO PUBLIC")
+    assert shown == {**every_path, "view": "denied"}
+
+
+@pytestmark_integration
+async def test_integration_track_activities_off_hides_other_sessions_sql(track_activities_off):
+    """Second layer on its own: no SQL check, and no path shows the text."""
+    shown = await _paths_that_show_another_session("hidden-sentinel")
+    assert shown == dict.fromkeys(SESSION_SQL_PATHS, False)
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SET track_activities = on",
+        "SELECT set_config('track_activities', 'on', false)",
+        "ALTER ROLE mcp_reader SET track_activities = on",
+        "ALTER ROLE mcp_reader RESET track_activities",
+    ],
+)
+async def test_integration_the_role_cannot_turn_track_activities_on(track_activities_off, sql):
+    import asyncpg
+
+    conn = await asyncpg.connect(DATABASE_URL)
+    try:
+        # Leave read-only mode first, so the refusal is about the setting itself.
+        await conn.execute("SET default_transaction_read_only = off")
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="track_activities"):
+            await conn.execute(sql)
+        await conn.execute("RESET ALL")
+        assert await conn.fetchval("SHOW track_activities") == "off"
+    finally:
+        await conn.close()
+
+
+@pytestmark_integration
+async def test_integration_track_activities_off_survives_a_role_reset_all(track_activities_off):
+    """A role may reset its own defaults, but Postgres keeps the ones only a superuser may set."""
+    import asyncpg
+
+    conn = await asyncpg.connect(DATABASE_URL)
+    try:
+        await conn.execute("SET default_transaction_read_only = off")
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            await conn.execute("ALTER ROLE mcp_reader RESET ALL")
+            config = await conn.fetchval(
+                "SELECT rolconfig FROM pg_roles WHERE rolname = 'mcp_reader'"
+            )
+        finally:
+            await transaction.rollback()
+        assert config == ["track_activities=off"]
+    finally:
+        await conn.close()
 
 
 @pytestmark_integration

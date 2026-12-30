@@ -13,13 +13,18 @@ rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some 
 versions decode, and a denied name after a dot, because Postgres runs (value).function
 as function(value).
 
+The views and functions that show the SQL text of other sessions (_SESSION_SQL_NAMES) are
+rejected on the tokens too, wherever the name stands. That includes a CTE, a column or an
+alias that only shares the name: this check does not resolve names, so it refuses them all.
+
 tests/adversarial/sql_corpus.jsonl holds the statements this check is tested against.
 
 This is defense in depth, not a security boundary. The function list is a fixed
-denylist: a function that is not on it passes the validator. The grants of the
+denylist: a function that is not on it passes the validator, and so does a view of your
+own, or of an extension, that shows other sessions' SQL. The grants of the
 database role are what stop such a function, so also connect with a read-only role
 (default_transaction_read_only = on, SELECT-only grants, REVOKE EXECUTE ... FROM
-PUBLIC on functions the role must not call). The Postgres integration tests in CI
+PUBLIC on functions the role must not call, track_activities = off). The Postgres integration tests in CI
 exercise both layers.
 
 Requires the ``database`` extra.
@@ -214,6 +219,18 @@ _DENIED_FUNCTIONS = {
     "pg_restore_relation_stats",
 }
 
+# Views and functions that return the SQL text of other sessions. Callers share one database
+# role, and Postgres shows a role the text of all its own sessions. Read from the catalogs of
+# Postgres 16, 17 and 18 and the pg_stat_statements extension. Left out on purpose:
+# pg_stat_replication, pg_stat_ssl, pg_stat_gssapi and pg_stat_progress_* have no SQL text,
+# and pg_cursors and pg_prepared_statements show only the session that asks.
+_SESSION_SQL_NAMES = {
+    "pg_stat_activity",
+    "pg_stat_get_activity",
+    "pg_stat_get_backend_activity",
+    "pg_stat_statements",  # a view and a function
+}
+
 # sqlglot logs the full statement, literals included, at WARNING when it falls back
 # to parsing it as a Command (EXPLAIN, VACUUM, ...). Caller SQL must not reach the
 # logs, so records from the "sqlglot" logger are dropped while this module parses.
@@ -249,11 +266,12 @@ def _load_sqlglot() -> Any:
 
 
 def _check_tokens(sql: str, dialect: str) -> None:
-    """Refuse what the parse tree hides: escaped identifiers and dot-notation calls."""
+    """Refuse what the parse tree hides: escaped identifiers, dot calls, TABLE name."""
     with _quiet_sqlglot():
         tokens = _load_sqlglot().tokenize(sql, read=dialect)
     _refuse_unicode_identifiers(sql, tokens)
     _refuse_dot_calls(tokens)
+    _refuse_session_sql_names(tokens)
 
 
 def _refuse_dot_calls(tokens: list) -> None:
@@ -272,6 +290,22 @@ def _refuse_dot_calls(tokens: list) -> None:
         called = name.text if name.token_type.name == "IDENTIFIER" else name.text.lower()
         if called in _DENIED_FUNCTIONS:
             _reject(f"function '{called}'")
+
+
+def _refuse_session_sql_names(tokens: list) -> None:
+    """Raise ValueError if a name that shows other sessions' SQL stands anywhere.
+
+    The tree is not enough: sqlglot reads ``TABLE pg_stat_activity`` as a column with an
+    alias. Every token except a string counts. Postgres folds an unquoted name to lower
+    case and keeps the case of a quoted one, so ``"PG_STAT_ACTIVITY"`` is another table.
+    """
+    for token in tokens:
+        kind = token.token_type.name
+        if kind.endswith("STRING"):
+            continue
+        name = token.text if kind == "IDENTIFIER" else token.text.lower()
+        if name in _SESSION_SQL_NAMES:
+            _reject(f"'{name}'")
 
 
 def _refuse_unicode_identifiers(sql: str, tokens: list) -> None:

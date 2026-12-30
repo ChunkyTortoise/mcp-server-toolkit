@@ -13,6 +13,7 @@ from mcp_toolkit.servers.database_query.postgres_client import PostgresClient
 from mcp_toolkit.servers.database_query.sql_generator import MockLLMProvider, SQLGenerator
 from mcp_toolkit.servers.database_query.sql_safety import (
     _DENIED_FUNCTIONS,
+    _SESSION_SQL_NAMES,
     validate_identifier,
     validate_read_only,
 )
@@ -276,4 +277,78 @@ def test_unicode_escaped_identifier_forms_are_refused(sql):
     ],
 )
 def test_unicode_lookalikes_stay_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
+# Views and functions that show the SQL text of other sessions
+# ---------------------------------------------------------------------------
+
+
+def test_session_sql_names_are_the_ones_the_catalog_has():
+    """Read from the Postgres 16, 17 and 18 catalogs and the pg_stat_statements extension."""
+    assert _SESSION_SQL_NAMES == {
+        "pg_stat_activity",
+        "pg_stat_get_activity",
+        "pg_stat_get_backend_activity",
+        "pg_stat_statements",
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_SESSION_SQL_NAMES))
+@pytest.mark.parametrize(
+    "form",
+    [
+        "SELECT * FROM {}",
+        "SELECT * FROM {}(NULL)",
+        "SELECT {}(1)",
+        "SELECT (1).{}",
+        "TABLE {}",
+        "SELECT * FROM (TABLE {}) q",
+        "SELECT * FROM pg_catalog.{}",
+        "SELECT * FROM mcp_test.pg_catalog.{}",
+        "SELECT * FROM pg_catalog\n.--x\n{}",
+        "SELECT q.* FROM ONLY {} AS q",
+        "SELECT * FROM items, LATERAL (SELECT * FROM {}) q",
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM {})",
+        "WITH t AS MATERIALIZED (SELECT * FROM {}) SELECT * FROM t",
+        "SELECT 1 EXCEPT SELECT 1 FROM {}",
+        "VALUES ((SELECT count(*) FROM {}))",
+        "EXPLAIN (COSTS off) SELECT * FROM {}",
+        "SELECT E'\\'', q.* FROM {} q --'",
+        # Not the statistics view, refused all the same: the check reads names, not scopes.
+        "WITH {0} AS (SELECT 1 AS n) SELECT n FROM {0}",
+        "SELECT {} FROM items",
+        "SELECT 1 AS {}",
+    ],
+)
+def test_session_sql_names_are_refused_in_every_position(name, form):
+    for spelled in (name, name.upper(), f'"{name}"'):
+        sql = form.format(spelled)
+        for validate in (validate_read_only, sql_safety.validate_single_read):
+            with pytest.raises(ValueError, match=f"Read-only mode: '{name}'"):
+                validate(sql)
+        assert SQLGenerator(llm=MockLLMProvider()).validate(sql)[0] is False
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM activity",
+        "SELECT * FROM pg_stat_activity_log",
+        "SELECT * FROM my_pg_stat_activity",
+        'SELECT * FROM "PG_STAT_ACTIVITY"',
+        "SELECT * FROM pg_views WHERE viewname = 'pg_stat_activity'",
+        "SELECT $$pg_stat_activity$$, $x$pg_stat_activity$x$, E'pg_stat_activity'",
+        "SELECT N'pg_stat_activity', U&'pg_stat_activity'",
+        "SELECT 1 -- pg_stat_activity",
+        "SELECT * FROM pg_stat_user_tables",
+        "SELECT * FROM pg_stat_replication",
+        "SELECT * FROM pg_stat_progress_vacuum",
+        "SELECT * FROM pg_stat_statements_info",
+        "SELECT * FROM pg_cursors",
+        "SELECT pg_stat_get_backend_pid(b) FROM pg_stat_get_backend_idset() b",
+    ],
+)
+def test_session_sql_lookalikes_stay_allowed(sql):
     validate_read_only(sql)
