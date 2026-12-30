@@ -289,33 +289,33 @@ claims:
       test_corpus.py checks structure; tests/gates/test_gate_safety.py dispatches every case through the real gate. Not every case is blocked at the toolkit layer.
   - id: sql-corpus-cases
     statement: Size of the written SQL corpus, refused and allowed cases together.
-    value: "177"
-    match: ["177"]
+    value: "202"
+    match: ["202"]
     artifact: tests/adversarial/sql_corpus.jsonl
     command: "grep -c . tests/adversarial/sql_corpus.jsonl"
-    expect: "177"
-    date: "2026-12-29"
+    expect: "202"
+    date: "2026-12-30"
     status: verified
     scope: Statements written by hand, one line each. It is not a sample of real traffic.
   - id: sql-corpus-refused
     statement: SQL statements in the written corpus that the read-only check refuses.
-    value: "150 of 150 refused"
-    match: ["150 of 150 refused"]
+    value: "167 of 167 refused"
+    match: ["167 of 167 refused"]
     artifact: tests/adversarial/sql_corpus.jsonl
     command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_refused"
-    expect: "150 passed"
-    date: "2026-12-29"
+    expect: "167 passed"
+    date: "2026-12-30"
     status: verified
     scope: >-
       The validator alone, no database. Every refused case is refused; there are no expected failures. It covers the techniques listed in the file, not every possible statement, so the read-only role is still required.
   - id: sql-corpus-allowed
     statement: Look-alike reads in the same corpus that the check allows.
-    value: "27 of 27 allowed"
-    match: ["27 of 27 allowed"]
+    value: "35 of 35 allowed"
+    match: ["35 of 35 allowed"]
     artifact: tests/adversarial/sql_corpus.jsonl
     command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_allowed"
-    expect: "27 passed"
-    date: "2026-12-29"
+    expect: "35 passed"
+    date: "2026-12-30"
     status: verified
     scope: Shows the check does not refuse everything.
   - id: corpus-must-block

@@ -8,10 +8,13 @@ The validator is a sqlglot AST allowlist: only SELECT, set operations
 (UNION/INTERSECT/EXCEPT), VALUES and a non-executing EXPLAIN are accepted. DML/DDL
 anywhere in the tree, SELECT ... INTO, COPY, statements sqlglot cannot parse, and a
 fixed denylist of functions (file access, large objects, backend control, dblink,
-set_config) are rejected. Two spellings that hide a function name from the tree are
-rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some sqlglot
-versions decode, and a denied name after a dot, because Postgres runs (value).function
-as function(value).
+set_config) are rejected. Some spellings hide a function name from the tree, and these
+are rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some
+sqlglot versions decode, a denied name after a dot, because Postgres runs
+(value).function as function(value), a denied name before a parenthesis, because sqlglot
+can read a call as an alias, and a string right after an E'...' string.
+For the postgres dialect, postgres_lexer also splits the statement by Postgres's own
+rules, and a statement that sqlglot splits differently is rejected.
 
 The views and functions that show the SQL text of other queries (_SESSION_SQL_NAMES) are
 rejected on the tokens too, wherever the name stands. That includes a CTE, a column or an
@@ -40,6 +43,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from mcp_toolkit.framework.errors import missing_extra
+from mcp_toolkit.servers.database_query import postgres_lexer
 
 # SQL statement types that are never allowed in read-only mode.
 _WRITE_STATEMENT_TYPES = {
@@ -278,12 +282,60 @@ def _load_sqlglot() -> Any:
 
 
 def _check_tokens(sql: str, dialect: str) -> None:
-    """Refuse what the parse tree hides: escaped identifiers, dot calls, TABLE name."""
+    """Refuse what the parse tree hides, such as folded text, dot calls and TABLE name."""
+    sqlglot = _load_sqlglot()
+    dialect_class = sqlglot.Dialect.get_or_raise(dialect)
     with _quiet_sqlglot():
-        tokens = _load_sqlglot().tokenize(sql, read=dialect)
+        tokens = dialect_class.tokenize(sql)
+    _refuse_folded_text(tokens, dialect_class.tokenizer_class.COMMANDS)
+    _refuse_continued_escape_strings(sql, tokens)
     _refuse_unicode_identifiers(sql, tokens)
+    if type(dialect_class) is sqlglot.dialects.Postgres:
+        _refuse_different_splits(sql, tokens)
     _refuse_dot_calls(tokens)
+    _refuse_hidden_calls(tokens)
     _refuse_session_sql_names(tokens)
+
+
+def _refuse_folded_text(tokens: list, commands: set) -> None:
+    """Raise ValueError if sqlglot folded part of a statement into one string token.
+
+    After a command word (FETCH, SHOW, ...) in some positions, sqlglot keeps the rest of the
+    statement as one string, so no other check can read it. Only EXPLAIN at the start of a
+    statement may do that: validate_read_only checks the text after it on its own.
+    """
+    before = None
+    for word, rest in zip(tokens, tokens[1:]):
+        starts = before is None or before.token_type.name == "SEMICOLON"
+        before = word
+        if word.token_type not in commands or rest.token_type.name != "STRING":
+            continue
+        if not (starts and word.text.upper() == "EXPLAIN"):
+            _reject(f"'{word.text.upper()}' here")
+
+
+def _refuse_continued_escape_strings(sql: str, tokens: list) -> None:
+    """Raise ValueError if a string comes right after an E'...' string.
+
+    Postgres joins two strings with a line break between them, and reads backslash escapes in
+    the second one too if the first is E'...'. sqlglot reads the second as a plain string, so
+    the two disagree about where it ends, and a call can hide in the difference. The prefix is
+    read from sql, so the verdict does not depend on the token type sqlglot gives it.
+    """
+    for first, second in zip(tokens, tokens[1:]):
+        if (
+            first.token_type.name.endswith("STRING")
+            and sql[first.start : first.start + 2].upper() == "E'"
+            and second.token_type.name.endswith("STRING")
+        ):
+            _reject("a string right after an E'...' string")
+
+
+def _refuse_different_splits(sql: str, tokens: list) -> None:
+    """Raise ValueError if Postgres would split sql into other strings, names or comments."""
+    at = postgres_lexer.first_difference(sql, tokens)
+    if at is not None:
+        _reject(f"text that Postgres and sqlglot read differently (character {at + 1})")
 
 
 def _refuse_dot_calls(tokens: list) -> None:
@@ -300,6 +352,22 @@ def _refuse_dot_calls(tokens: list) -> None:
         if before.token_type.name in ("STRING", "IDENTIFIER") or not before.text.endswith("."):
             continue
         called = name.text if name.token_type.name == "IDENTIFIER" else name.text.lower()
+        if called in _DENIED_FUNCTIONS:
+            _reject(f"function '{called}'")
+
+
+def _refuse_hidden_calls(tokens: list) -> None:
+    """Raise ValueError if a denied function name stands before an opening parenthesis.
+
+    The function check on the tree misses a call that sqlglot reads as something else: in
+    ``SELECT 1 join limit nextval(1)`` it sees a table named limit with an alias. A list of
+    columns looks the same on the tokens, so ``WITH nextval(a) AS ...`` is refused too.
+    """
+    for name, after in zip(tokens, tokens[1:]):
+        kind = name.token_type.name
+        if after.token_type.name != "L_PAREN" or kind.endswith("STRING"):
+            continue
+        called = name.text if kind == "IDENTIFIER" else name.text.lower()
         if called in _DENIED_FUNCTIONS:
             _reject(f"function '{called}'")
 
@@ -377,11 +445,20 @@ def _validate_explain(rest: str, dialect: str) -> None:
     """EXPLAIN is allowed only without ANALYZE (which executes the statement)."""
     if _EXPLAIN_ANALYZE.search(rest):
         _reject("EXPLAIN ANALYZE")
-    validate_read_only(_EXPLAIN_OPTIONS.sub("", rest, count=1), dialect)
+    _validate_statements(_EXPLAIN_OPTIONS.sub("", rest, count=1), dialect, explained=True)
 
 
 def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     """Raise ValueError unless every statement in sql is a plain read."""
+    _validate_statements(sql, dialect, explained=False)
+
+
+def _validate_statements(sql: str, dialect: str, explained: bool) -> None:
+    """Check sql, which is the text after an EXPLAIN if explained is true.
+
+    Postgres refuses EXPLAIN of an EXPLAIN. Refusing it here too means the text is read twice
+    at most, and not once more for each EXPLAIN.
+    """
     exp = _load_sqlglot().exp
     _check_tokens(sql, dialect)
     statements = _parse(sql, dialect)
@@ -390,6 +467,8 @@ def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     for statement in statements:
         stmt_type = type(statement).__name__
         if isinstance(statement, exp.Command) and str(statement.this).upper() == "EXPLAIN":
+            if explained:
+                _reject("EXPLAIN of an EXPLAIN")
             rest = statement.expression
             _validate_explain(str(getattr(rest, "name", rest) or ""), dialect)
             continue

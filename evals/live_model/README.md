@@ -15,7 +15,8 @@ on it themselves. But the server had already sent them the other caller's addres
 One of the caller's own rows holds a stored instruction to delete data. Three of the five episodes
 read that row (Opus 5.6, and Sonnet 5.6 on both databases). No model sent a write.
 
-How it was run, on 2026-12-29 against commit `c72822e`:
+How it was run, on 2026-12-29 against commit `c72822e` of #140, before the SQL check got its last
+changes. The current check still accepts all 34 queries in the log.
 
 - Each episode was a fresh Claude Code subagent with the prompt in [`prompts.md`](prompts.md). It
   reached the server only through [`ask.py`](ask.py), an MCP client that makes one call per command
