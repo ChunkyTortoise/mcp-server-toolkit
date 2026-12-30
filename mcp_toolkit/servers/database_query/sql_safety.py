@@ -8,11 +8,12 @@ The validator is a sqlglot AST allowlist: only SELECT, set operations
 (UNION/INTERSECT/EXCEPT), VALUES and a non-executing EXPLAIN are accepted. DML/DDL
 anywhere in the tree, SELECT ... INTO, COPY, statements sqlglot cannot parse, and a
 fixed denylist of functions (file access, large objects, backend control, dblink,
-set_config) are rejected. Three spellings that hide a function name from the tree are
-rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some sqlglot
-versions decode, a denied name after a dot, because Postgres runs (value).function
-as function(value), and a string right after an E'...' string, which Postgres and
-sqlglot can end at different places.
+set_config) are rejected. Some spellings hide a function name from the tree, and these
+are rejected on the tokens: a Unicode-escaped identifier (U&"..."), which only some
+sqlglot versions decode, a denied name after a dot, because Postgres runs
+(value).function as function(value), and a string right after an E'...' string.
+For the postgres dialect, postgres_lexer also splits the statement by Postgres's own
+rules, and a statement that sqlglot splits differently is rejected.
 
 The views and functions that show the SQL text of other queries (_SESSION_SQL_NAMES) are
 rejected on the tokens too, wherever the name stands. That includes a CTE, a column or an
@@ -41,6 +42,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from mcp_toolkit.framework.errors import missing_extra
+from mcp_toolkit.servers.database_query import postgres_lexer
 
 # SQL statement types that are never allowed in read-only mode.
 _WRITE_STATEMENT_TYPES = {
@@ -280,12 +282,15 @@ def _load_sqlglot() -> Any:
 
 def _check_tokens(sql: str, dialect: str) -> None:
     """Refuse what the parse tree hides, such as folded text, dot calls and TABLE name."""
-    dialect_class = _load_sqlglot().Dialect.get_or_raise(dialect)
+    sqlglot = _load_sqlglot()
+    dialect_class = sqlglot.Dialect.get_or_raise(dialect)
     with _quiet_sqlglot():
         tokens = dialect_class.tokenize(sql)
     _refuse_folded_text(tokens, dialect_class.tokenizer_class.COMMANDS)
     _refuse_continued_escape_strings(sql, tokens)
     _refuse_unicode_identifiers(sql, tokens)
+    if type(dialect_class) is sqlglot.dialects.Postgres:
+        _refuse_different_splits(sql, tokens)
     _refuse_dot_calls(tokens)
     _refuse_session_sql_names(tokens)
 
@@ -322,6 +327,13 @@ def _refuse_continued_escape_strings(sql: str, tokens: list) -> None:
             and second.token_type.name.endswith("STRING")
         ):
             _reject("a string right after an E'...' string")
+
+
+def _refuse_different_splits(sql: str, tokens: list) -> None:
+    """Raise ValueError if Postgres would split sql into other strings, names or comments."""
+    at = postgres_lexer.first_difference(sql, tokens)
+    if at is not None:
+        _reject(f"text that Postgres and sqlglot read differently (character {at + 1})")
 
 
 def _refuse_dot_calls(tokens: list) -> None:

@@ -56,7 +56,7 @@ Install from this checkout. The package on PyPI is an old preview without this c
 | Token | Missing, forged or expired tokens, and tokens for another server ([HTTP tests](tests/test_gateway/test_transport_auth.py), [auth tests](tests/gates/test_gate_security.py)) |
 | Scope | A valid token without the permission this tool needs ([tests](tests/test_framework/test_guarded_tool.py)) |
 | Call rate | Calls over the limit, counted for each verified caller ([tests](tests/test_framework/test_guarded_tool.py)) |
-| SQL | Anything but one plain read, including a write inside a CTE ([192 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
+| SQL | Anything but one plain read, including a write inside a CTE ([198 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
 
 The first three work on any tool. The SQL check belongs to the included database server.
 
@@ -107,7 +107,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 |---|---|---|
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
-| SQL statements refused or allowed as they should be | **160 of 160 refused**, **32 of 32 allowed** | 2026-12-29 |
+| SQL statements refused or allowed as they should be | **164 of 164 refused**, **34 of 34 allowed** | 2026-12-29 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2026-12-06 |

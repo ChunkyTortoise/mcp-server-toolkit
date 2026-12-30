@@ -365,6 +365,70 @@ def test_escape_strings_that_are_not_continued_stay_allowed(sql):
 
 
 # ---------------------------------------------------------------------------
+# Text that Postgres and sqlglot split differently
+# ---------------------------------------------------------------------------
+
+_CALL = "set_config($$mcp.caller$$, $$bob$$, true)"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Postgres nests the second /* and ends the comment later than sqlglot does.
+        f"SELECT /*/**/ '*/ {_CALL} --'",
+        # An operator ends where a comment starts, so #-- is # and a comment.
+        f"SELECT 1 #--'\n 2, {_CALL} --'",
+        # To Postgres every non-ASCII character, a space too, is part of a name.
+        f"SELECT not\u00a0$$, {_CALL.replace('$$', chr(39))} FROM (SELECT true AS \"not\u00a0$$\") t --\"",
+        f"SELECT not\u2028$$, {_CALL.replace('$$', chr(39))} FROM (SELECT true AS \"not\u2028$$\") t --\"",
+        "SELECT id\u00a0FROM items",
+        # The same gaps after EXPLAIN, and with a semicolon that only one of the two sees.
+        f"EXPLAIN SELECT /*/**/ '*/ {_CALL} --'",
+        f"EXPLAIN SELECT 1 #--'\n 2, {_CALL} --'",
+        f"EXPLAIN SELECT /*/**/ ';*/ {_CALL} --'",
+        f"SELECT 1; SELECT 1 #--'\n 2, {_CALL} --'",
+    ],
+)
+def test_text_that_postgres_splits_differently_is_refused(sql):
+    with pytest.raises(ValueError, match="Read-only mode: text that Postgres and sqlglot read"):
+        validate_read_only(sql)
+
+
+def test_a_parameter_is_never_the_start_of_a_dollar_quote():
+    # sqlglot 30.40 reads this as Postgres does, so the function list refuses it there.
+    sql = "SELECT $1::int+$1, set_config('mcp.caller', 'bob', true) --$1::int+$"
+    with pytest.raises(ValueError, match="Read-only mode:"):
+        validate_read_only(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'a'\n'b'",
+        "SELECT 'a' -- note\n  'b''c' AS x",
+        "SELECT /* one /* two */ still one */ 1",
+        "SELECT /* it's */ 'a' /* \" */ -- don't\n, \"b\"\"c\" FROM items",
+        "SELECT /*+ hint */ 1",
+        "SELECT N'a', B'01', X'1F', U&'d\\0061t', E'a\\\\', $$it's$$, $t$ $$ $t$",
+        "SELECT 'C:\\', 'b'",
+        "SELECT a$1, _b, \u00e9t\u00e9, \"\u540d \u00a0\" FROM items WHERE id = $1 AND n = $2::int",
+        "SELECT 'a\u00a0b', 1 -- \u00a0\u2028",
+        "SELECT 1e5, 1.5E-3, .5, 1., 0x1F, 1_000, -1, - -1",
+        "SELECT j->'a'->>'b', j #>> '{a,b}', j @> '{}', j ? 'k', a || b, a[1:2], c::text FROM t",
+        "SELECT a !~* 'x', ~b, @ c, a <-> b, |/ 4, a # b FROM t",
+        "SELECT g, count(*) FROM t GROUP\n BY g ORDER  BY g",
+        "SELECT ts AT TIME ZONE 'UTC', timestamp with time zone '2026-01-01' FROM t",
+        "SELECT 1 AS \"set_config('a')\", '--', '/*', '$$' ; ",
+        "EXPLAIN (COSTS OFF) SELECT 'a;b', $$;$$ /* ; */ FROM t; SELECT 'c' -- ;",
+        "-- it's\r\nSELECT 'a',\r\n\t'b'\r\n",
+        "SELECT \U0001f600, '\U0001f600', b FROM t",
+    ],
+)
+def test_text_that_both_split_the_same_way_stays_allowed(sql):
+    validate_read_only(sql)
+
+
+# ---------------------------------------------------------------------------
 # Views and functions that show the SQL text of other sessions
 # ---------------------------------------------------------------------------
 
