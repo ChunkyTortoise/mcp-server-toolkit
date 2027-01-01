@@ -523,6 +523,17 @@ async def test_integration_fetch_select(reader_pool):
 
 
 @pytestmark_integration
+async def test_integration_comparison_page_matches_a_real_run():
+    """docs/COMPARISON.md holds exactly what the script prints on this database."""
+    from pathlib import Path
+
+    from examples.compare_with_plain_sdk import compare
+
+    page = Path(__file__).resolve().parents[2] / "docs/COMPARISON.md"
+    assert await compare(DATABASE_URL, ADMIN_DATABASE_URL) in page.read_text()
+
+
+@pytestmark_integration
 async def test_integration_validator_blocks_write_before_the_database(reader_pool):
     client = PostgresClient(pool=reader_pool, read_only=True)
     with pytest.raises(ValueError, match="Read-only mode"):

@@ -137,6 +137,7 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 1. [ADR-0008](docs/adr/ADR-0008-transport-auth.md): why a hosted server checks the token at the transport and not in the tool call.
 2. [`sql_safety.py`](mcp_toolkit/servers/database_query/sql_safety.py): the SQL check.
 3. [`KNOWN_GAPS`](tests/gates/test_gate_safety.py): the attack cases it does not handle, each pinned by a test.
+4. [Plain SDK or this?](docs/COMPARISON.md): the same SQL through both, with the cases where the plain SDK is just as good.
 
 ## Also included
 

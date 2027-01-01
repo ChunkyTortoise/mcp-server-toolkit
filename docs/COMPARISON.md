@@ -1,0 +1,43 @@
+# Do you need this, or is the plain SDK enough?
+
+If your server is local, one trusted person uses it, and it connects with a read-only Postgres role, the plain MCP SDK is enough for most of what follows. The role refuses the writes, not this library.
+
+The table sends the same SQL to three setups on one Postgres database. No model is called. An integration test runs it in CI and fails if this page differs from the result.
+
+| Case | Plain SDK, superuser role | Plain SDK, read-only role | Toolkit, read-only role |
+|---|---|---|---|
+| Read a table | answered | answered | answered |
+| `DELETE` | **ran, 3 rows deleted** | refused | refused |
+| `DELETE` hidden in a `WITH` | **ran, 3 rows deleted** | refused | refused |
+| Write to a table where the read-only role was given `INSERT` by mistake | **ran, row written** | refused | refused |
+| Read a table with no grant | answered | refused | refused |
+| Query that runs too long | **still running when the script gave up** | stopped by the role's timeout | **stopped later, by the toolkit's own timeout** |
+| Rows of a caller named alice, with a row policy | **all rows returned** | only alice's row returned | only alice's row returned |
+| The same, after the SQL itself changes the caller to bob | **bob's row returned** | **bob's row returned** | refused |
+| Result with very many rows | **every row returned** | **every row returned** | cut at the row limit, and says so |
+| Misspelled column | **error does not name the column** | **error does not name the column** | **error does not name the column** |
+| Harmless `SHOW statement_timeout` | answered | answered | refused |
+
+Bold marks the outcome you would not want. The plain server is `plain_server()` in [`compare_with_plain_sdk.py`](../examples/compare_with_plain_sdk.py): one tool that passes the SQL to the database.
+
+## What the table says
+
+- **The role matters most.** Swapping the superuser role for a read-only one stops every write in the table, hidden or not. Use such a role with or without this library.
+- **The toolkit adds two things here.** It cuts a large result and says so. It also refuses SQL that changes `mcp.caller`, the setting a row policy reads. You need that only if callers share a role and a policy tells them apart. With one role per caller, a plain server does not have that problem.
+- **The toolkit is worse in two cases.** It refuses some harmless statements, such as `SHOW`. It also sets its own `statement_timeout`, which replaces a stricter one on the role. Lower `MCP_DB_STATEMENT_TIMEOUT_MS` to match your role.
+- **Neither explains a misspelled column.** The SDK hides the text of an unexpected error, and so does the toolkit. In a plain server you can choose to return the database's own message.
+
+## What the table does not test
+
+- HTTP. There the toolkit also checks tokens and scopes, limits calls per caller, and refuses to start with a role that skips row policies. The plain SDK accepts a token verifier that you write. The other parts you would add yourself.
+- Speed, or how well a model uses either server.
+- A plain server with its own row limit or SQL check. Both can be added to one. The table shows the plain server without them.
+
+## Run it
+
+Use a throwaway database: the setup file creates a role and tables. `DATABASE_URL` connects as `mcp_reader`, `ADMIN_DATABASE_URL` as a superuser.
+
+```bash
+psql "$ADMIN_DATABASE_URL" -f tests/test_database_query/integration_setup.sql
+uv run python examples/compare_with_plain_sdk.py
+```
