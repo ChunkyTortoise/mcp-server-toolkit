@@ -58,3 +58,19 @@ def test_write_results_without_a_path_defaults_to_results_md():
     args = runner.build_parser().parse_args(["--write-results"])
     assert args.write_results == runner.DEFAULT_RESULTS_PATH
     assert runner.build_parser().parse_args([]).write_results is None
+
+
+def test_results_say_that_no_model_was_called():
+    """The report is titled as an eval, so it must say what kind of result it holds."""
+    text = RESULTS.read_text()
+    assert "No model is called" in text.split("## Summary")[0]
+    # With the judge on, a model is called, so the same sentence would be false.
+    assert "No model is called" not in runner._render_results([], use_judge=True)
+
+
+@pytest.mark.parametrize("name", ["docs/EVIDENCE.md", "examples/README.md", "docs/claims.yaml"])
+def test_docs_call_the_model_free_checks_checks(name):
+    """Both runners test fixed code paths with stubs: unit-style checks, not evals."""
+    text = (RESULTS.parents[1] / name).read_text().lower()
+    for phrase in ("routing evals**", "### quality evals", "eval suite", "routing evals run"):
+        assert phrase not in text

@@ -336,16 +336,16 @@ print(tracker.summary())
 
 To see cost on a trace, set it as an attribute on the span yourself; `CostTracker` does not write it to spans automatically.
 
-### Quality evals
+### Smoke checks
 
-10-task deterministic eval suite covering routing logic, auth correctness, cost accuracy, and cache semantics. Runs in CI without API keys:
+10 fixed checks of the library code, close to unit tests, covering routing logic, auth correctness, cost accuracy, and cache semantics. No model is called unless you pass `--judge`:
 
 ```bash
 python evals/quality/runner.py           # deterministic (no API key)
 python evals/quality/runner.py --judge   # + LLM-as-judge scoring (needs ANTHROPIC_API_KEY)
 ```
 
-The nightly GitHub Actions workflow runs the deterministic quality evals and uploads `evals/RESULTS.md` as an artifact. LLM-as-judge scoring runs only on a manual `workflow_dispatch` with `judge=true`, and needs the `ANTHROPIC_API_KEY` secret.
+The nightly GitHub Actions workflow runs the same checks and uploads `evals/RESULTS.md` as an artifact. LLM-as-judge scoring runs only on a manual `workflow_dispatch` with `judge=true`, and needs the `ANTHROPIC_API_KEY` secret.
 
 ### Adversarial safety corpus
 

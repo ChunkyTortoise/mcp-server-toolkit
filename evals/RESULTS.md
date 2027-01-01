@@ -1,7 +1,9 @@
 # Quality Eval Results
 
-Last run: 2026-12-06 04:13 UTC
+Last run: 2027-01-01 21:44 UTC
 Mode: deterministic only
+
+These are fixed checks of this library's own code (routing, cost, JWT, cache), close to unit tests. They do not measure a model's answers. No model is called.
 
 ## Summary
 
