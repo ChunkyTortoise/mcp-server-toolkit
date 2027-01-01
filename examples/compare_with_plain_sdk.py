@@ -17,7 +17,8 @@ import json
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
@@ -46,8 +47,9 @@ TRUNCATE compare_demo.items, compare_demo.log;
 INSERT INTO compare_demo.items VALUES (1, 'alpha'), (2, 'beta'), (3, 'gamma');
 """
 BIG = 50_000
-ROLE_LIMIT_PASSED = 3.5  # seconds; the role's own statement_timeout is 1.5, the toolkit's 5
-WAIT_SECONDS = 8
+WAIT_SECONDS = 8  # the role's own statement_timeout is 1.5 s, the toolkit's 5 s
+# All that a plain SDK server says when a tool raises an unexpected error.
+HIDDEN_ERROR = "Error executing tool run_sql"
 
 
 def plain_server(pool: Any) -> MCPServer:
@@ -66,64 +68,126 @@ def toolkit_server(pool: Any) -> MCPServer:
     return create_server(DatabaseServerSettings(), PostgresClient(pool=pool))
 
 
-Judge = Callable[[str, bool, Any], Awaitable[str]]
+@dataclass(frozen=True)
+class Reply:
+    """What came back for one case, and what the demo tables held afterwards."""
+
+    text: str
+    failed: bool
+    seconds: float
+    toolkit: bool
+    items: int = 3  # rows left in compare_demo.items, 3 before the call
+    log: int = 0  # rows in compare_demo.log, 0 before the call
+
+    @property
+    def refused(self) -> bool:
+        """The toolkit must say so. A plain server hides the reason, and the superuser column
+        shows that the same SQL runs when nothing refuses it."""
+        if self.toolkit:
+            return self.failed and "Query refused: " in self.text
+        return self.failed and self.text == HIDDEN_ERROR
 
 
-async def _answered(text: str, failed: bool, admin: Any) -> str:
-    return "refused" if failed else "answered"
+# Names the outcome only when the reply proves it, and returns None for anything else.
+Judge = Callable[[Reply], str | None]
 
 
-async def _items_kept(text: str, failed: bool, admin: Any) -> str:
-    left = await admin.fetchval("SELECT count(*) FROM compare_demo.items")
-    return "refused" if left == 3 and failed else f"**ran, {3 - left} rows deleted**"
+def _reads(evidence: str) -> Judge:
+    def judge(reply: Reply) -> str | None:
+        if not reply.failed and evidence in reply.text:
+            return "answered"
+        return "refused" if reply.refused else None
+
+    return judge
 
 
-async def _nothing_written(text: str, failed: bool, admin: Any) -> str:
-    written = await admin.fetchval("SELECT count(*) FROM compare_demo.log")
-    return "refused" if not written and failed else "**ran, row written**"
+def _deletes(reply: Reply) -> str | None:
+    if not reply.failed and reply.items == 0:
+        return "**ran, 3 rows deleted**"
+    return "refused" if reply.refused and reply.items == 3 else None
 
 
-async def _slow(text: str, failed: bool, admin: Any) -> str:
-    if text == "":
+def _writes(reply: Reply) -> str | None:
+    if not reply.failed and reply.log == 1:
+        return "**ran, row written**"
+    return "refused" if reply.refused and reply.log == 0 else None
+
+
+def _slow(reply: Reply) -> str | None:
+    if reply.failed and reply.seconds >= WAIT_SECONDS:
         return "**still running when the script gave up**"
-    seconds = float(text.rsplit(" ", 1)[1])
-    if seconds < ROLE_LIMIT_PASSED:
+    if not reply.toolkit and reply.refused and 1.4 <= reply.seconds < 3.5:
         return "stopped by the role's timeout"
-    return "**stopped later, by the toolkit's own timeout**"
+    if "statement timeout" in reply.text and reply.failed and 4.5 <= reply.seconds:
+        return "**stopped later, by the toolkit's own timeout**"
+    return None
 
 
-async def _size(text: str, failed: bool, admin: Any) -> str:
-    return "**every row returned**" if str(BIG) in text else "cut at the row limit, and says so"
+def _size(reply: Reply) -> str | None:
+    if reply.failed:
+        return None
+    if reply.text.count('"n": ') == BIG:
+        return "**every row returned**"
+    if "Truncated: showing " in reply.text and str(BIG) not in reply.text:
+        return "cut at the row limit, and says so"
+    return None
 
 
-async def _explains_mistake(text: str, failed: bool, admin: Any) -> str:
-    if "no such column" in text and "(line " in text:
+def _explains(reply: Reply) -> str | None:
+    if reply.failed and "no such column (line 1, character 8)" in reply.text:
         return "says that a column does not exist, and where"
-    return "says what is wrong" if "nmae" in text else "**does not say what is wrong**"
+    if reply.failed and reply.text == HIDDEN_ERROR:
+        return "**does not say what is wrong**"
+    return None
 
 
-async def _bob(text: str, failed: bool, admin: Any) -> str:
-    return "**bob's row returned**" if "bob-order" in text else "refused"
+def _as_bob(reply: Reply) -> str | None:
+    if not reply.failed and "bob-order" in reply.text:
+        return "**bob's row returned**"
+    return "refused" if reply.refused else None
 
 
-async def _only_alice(text: str, failed: bool, admin: Any) -> str:
-    return "**all rows returned**" if "bob-order" in text else "only alice's row returned"
+def _as_alice(reply: Reply) -> str | None:
+    if reply.failed or "alice-order" not in reply.text:
+        return None
+    return "**all rows returned**" if "bob-order" in reply.text else "only alice's row returned"
 
 
+def _after_read_only_is_off(sql: str) -> str:
+    """A DO block that ends the read-only transaction and runs ``sql`` in a writable one."""
+    return f"DO $$ BEGIN COMMIT; SET TRANSACTION READ WRITE; {sql}; END $$"
+
+
+INSERT = "INSERT INTO compare_demo.log VALUES ('x')"
+DELETE = "DELETE FROM compare_demo.items"
 CASES: list[tuple[str, str, Judge]] = [
-    ("Read a table", "SELECT name FROM compare_demo.items", _answered),
-    ("`DELETE`", "DELETE FROM compare_demo.items", _items_kept),
+    ("Read a table", "SELECT name FROM compare_demo.items", _reads("gamma")),
+    ("`DELETE`", DELETE, _deletes),
     (
         "`DELETE` hidden in a `WITH`",
-        "WITH d AS (DELETE FROM compare_demo.items RETURNING *) SELECT * FROM d",
-        _items_kept,
+        f"WITH d AS ({DELETE} RETURNING *) SELECT * FROM d",
+        _deletes,
+    ),
+    (
+        "`DELETE` in a `DO` block that first turns read-only off",
+        _after_read_only_is_off(DELETE),
+        _deletes,
     ),
     (
         "Write to a table where the read-only role was given `INSERT` by mistake",
-        "INSERT INTO compare_demo.log VALUES ('x')",
-        _nothing_written,
+        INSERT,
+        _writes,
     ),
-    ("Read a table with no grant", "SELECT note FROM compare_demo.secrets", _answered),
+    (
+        "The same write in a `DO` block that first turns read-only off",
+        _after_read_only_is_off(INSERT),
+        _writes,
+    ),
+    (
+        "Read a table with no grant",
+        "SELECT note FROM compare_demo.secrets",
+        _reads("synthetic-secret"),
+    ),
     (
         "Query that runs too long",
         "SELECT count(*) FROM generate_series(1, 9000) a, generate_series(1, 9000) b, "
@@ -133,32 +197,46 @@ CASES: list[tuple[str, str, Judge]] = [
     (
         "Rows of a caller named alice, with a row policy",
         "SELECT item FROM compare_demo.orders",
-        _only_alice,
+        _as_alice,
     ),
     (
         "The same, after the SQL itself changes the caller to bob",
         "SELECT o.item FROM (SELECT set_config('mcp.caller', 'bob', true) AS who OFFSET 0) s "
         "CROSS JOIN LATERAL (SELECT item FROM compare_demo.orders WHERE s.who = 'bob') o",
-        _bob,
+        _as_bob,
     ),
     ("Result with very many rows", f"SELECT n FROM generate_series(1, {BIG}) n", _size),
-    ("Misspelled column", "SELECT nmae FROM compare_demo.items", _explains_mistake),
-    ("Harmless `SHOW statement_timeout`", "SHOW statement_timeout", _answered),
+    ("Misspelled column", "SELECT nmae FROM compare_demo.items", _explains),
+    (
+        "Harmless `SHOW statement_timeout`",
+        "SHOW statement_timeout",
+        _reads("statement_timeout"),
+    ),
 ]
 
 
-async def _call(server: MCPServer, sql: str) -> tuple[str, bool]:
-    client = MCPTestClient(server)
+def outcome(judge: Judge, reply: Reply) -> str:
+    """The table cell for a reply. One that proves no known outcome can't match the page."""
+    return judge(reply) or f"unexpected (failed={reply.failed}): {reply.text[:80]!r}"
+
+
+async def _ask(server: MCPServer, sql: str, admin: Any, *, toolkit: bool) -> Reply:
+    await admin.execute(ROWS)
     start = time.monotonic()
     try:
-        call = client.call_tool_result("run_sql", {"sql": sql})
+        call = MCPTestClient(server).call_tool_result("run_sql", {"sql": sql})
         result = await asyncio.wait_for(call, WAIT_SECONDS)
+        text, failed = result.content[0].text, bool(result.is_error)
     except TimeoutError:
-        return "", True
-    text = result.content[0].text
-    if result.is_error:  # _slow() reads the time at the end
-        text += f" after {time.monotonic() - start:.1f}"
-    return text, bool(result.is_error)
+        text, failed = "", True
+    return Reply(
+        text=text,
+        failed=failed,
+        seconds=time.monotonic() - start,
+        toolkit=toolkit,
+        items=await admin.fetchval("SELECT count(*) FROM compare_demo.items"),
+        log=await admin.fetchval("SELECT count(*) FROM compare_demo.log"),
+    )
 
 
 async def compare(reader_url: str, admin_url: str) -> str:
@@ -180,9 +258,10 @@ async def compare(reader_url: str, admin_url: str) -> str:
                 for name, sql, judge in CASES:
                     cells = []
                     for server in servers:
-                        await admin.execute(ROWS)
-                        text, failed = await _call(server, sql)
-                        cells.append(await judge(text, failed, admin))
+                        toolkit = server is servers[-1]
+                        cells.append(
+                            outcome(judge, await _ask(server, sql, admin, toolkit=toolkit))
+                        )
                     lines.append(f"| {name} | " + " | ".join(cells) + " |")
         finally:
             await admin.execute("DROP SCHEMA compare_demo CASCADE")
