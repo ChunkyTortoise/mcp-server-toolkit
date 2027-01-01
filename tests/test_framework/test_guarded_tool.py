@@ -556,3 +556,17 @@ async def test_server_and_tool_names_cannot_run_together_in_a_rate_key():
             return "refunded"
 
         assert await MCPTestClient(mcp).call_tool(tool, {"token": mint()}) == "refunded"
+
+
+async def test_a_keys_own_rate_limit_is_stored_but_not_enforced():
+    """docs/LIMITS.md says so. If this fails because keys are now limited, update that line."""
+    mcp, auth = EnhancedMCP("key-limit"), APIKeyAuth()
+    auth.register_key("k-1", "client-1", rate_limit=1)
+
+    @mcp.guarded_tool(auth=auth, scope="read")
+    async def get_order(order_id: str, api_key: str = "") -> str:
+        return order_id
+
+    client = MCPTestClient(mcp)
+    for i in range(3):
+        assert await client.call_tool("get_order", {"order_id": str(i), "api_key": "k-1"}) == str(i)

@@ -68,6 +68,9 @@ class APIKeyAuth:
         """Register a new API key.
 
         ``scopes`` omitted (None) grants ``read``. An empty list grants nothing.
+
+        ``rate_limit`` is stored and returned in ``AuthResult.metadata``, and nothing in the
+        toolkit enforces it. To limit calls, pass ``max_calls`` to ``guarded_tool``.
         """
         record = APIKeyRecord(
             key_hash=self.hash_key(api_key),
