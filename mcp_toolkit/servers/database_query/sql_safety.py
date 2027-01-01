@@ -433,7 +433,7 @@ _IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 def validate_identifier(name: str, label: str) -> None:
     """Reject identifiers that don't match safe SQL identifier pattern."""
-    if not isinstance(name, str) or not _IDENTIFIER_RE.match(name):
+    if not isinstance(name, str) or not _IDENTIFIER_RE.fullmatch(name):
         raise ValueError(f"Invalid {label}: {name!r}. Must match ^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 

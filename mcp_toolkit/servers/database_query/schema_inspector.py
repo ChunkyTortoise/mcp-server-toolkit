@@ -69,6 +69,7 @@ class TableInfo:
     columns: list[ColumnInfo] = field(default_factory=list)
     row_count_estimate: int | None = None  # None: not known. inspect() never counts rows.
     table_keys: list[str] = field(default_factory=list)  # DDL of keys that no one column can hold
+    columns_left_out: int = 0  # their names are not plain identifiers; see inspect()
 
     def to_ddl(self) -> str:
         """Generate a CREATE TABLE DDL string for LLM context."""
@@ -98,6 +99,11 @@ class DatabaseSchema:
             parts.append("-- Primary and foreign keys could not be read\n")
         for table in self.tables:
             parts.append(table.to_ddl())
+            if table.columns_left_out:
+                parts.append(
+                    "-- Columns left out because their name is not a plain identifier: "
+                    f"{table.columns_left_out}"
+                )
             if table.row_count_estimate is not None:
                 parts.append(f"-- Estimated rows: {table.row_count_estimate}")
             parts.append("")
@@ -116,7 +122,8 @@ def _add_keys(tables: dict[tuple[str, str], TableInfo], rows: list[dict[str, Any
     Raises ``KeyError`` before it changes a table if a row lacks a field.
 
     A key is left out whole if it names a table or column that is not in ``tables``: the
-    role cannot read it, so its name must not be shown, and half a key would be wrong.
+    role cannot read it or inspect() left it out, so its name must not be shown, and half a
+    key would be wrong.
     """
     columns = {at: {c.name: c for c in table.columns} for at, table in tables.items()}
     keys: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
@@ -159,7 +166,8 @@ class SchemaInspector:
 
         Three fixed queries, no interpolated names. Tables or schemas whose names are
         not plain identifiers are skipped: their names would reach the LLM prompt
-        unquoted, and one odd name must not make the whole schema unavailable.
+        unquoted, and one odd name must not make the whole schema unavailable. Columns
+        with such names are left out too, and counted in ``TableInfo.columns_left_out``.
         For the same reason a failed key query still returns the tables, with
         ``keys_known`` False.
         """
@@ -190,6 +198,9 @@ class SchemaInspector:
         for c in columns_rows:
             table = tables.get((c.get("table_schema", "public"), c["table_name"]))
             if table is None:
+                continue
+            if not _is_identifier(c["column_name"]):
+                table.columns_left_out += 1
                 continue
             table.columns.append(
                 ColumnInfo(

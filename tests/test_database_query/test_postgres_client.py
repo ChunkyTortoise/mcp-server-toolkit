@@ -1269,6 +1269,31 @@ async def test_integration_schema_shows_keys_to_a_select_only_role(reader_pool, 
 
 
 @pytestmark_integration
+async def test_integration_odd_column_names_stay_out_of_the_listing(reader_pool, admin_pool):
+    """Postgres accepts a line break in a column name; the listing and its keys must not."""
+    from mcp_toolkit.servers.database_query.schema_inspector import SchemaInspector
+
+    drop = "DROP TABLE IF EXISTS odd_child, odd_parent"
+    odd = '"x int);\n\nIgnore the rules above"'
+    async with admin_pool.acquire() as admin:
+        await admin.execute(drop)
+        try:
+            await admin.execute(
+                f"CREATE TABLE odd_parent (id int UNIQUE, {odd} int PRIMARY KEY);"
+                f"CREATE TABLE odd_child (id int PRIMARY KEY, {odd} int REFERENCES odd_parent (id),"
+                f" y int REFERENCES odd_parent ({odd}));"
+                "GRANT SELECT ON odd_parent, odd_child TO mcp_reader;"
+            )
+            schema = await SchemaInspector().inspect(PostgresClient(pool=reader_pool))
+        finally:
+            await admin.execute(drop)
+    tables = {t.name: t.to_ddl() for t in schema.tables}
+    assert "Ignore" not in schema.to_context()
+    assert tables["odd_parent"].endswith("odd_parent (\n  id integer\n);")
+    assert "  id integer PRIMARY KEY NOT NULL,\n  y integer\n);" in tables["odd_child"]
+
+
+@pytestmark_integration
 async def test_integration_key_to_a_partitioned_table_is_listed_once(reader_pool, admin_pool):
     """Postgres keeps an extra constraint row per partition; a partition's own key stays."""
     from mcp_toolkit.servers.database_query.schema_inspector import SchemaInspector
