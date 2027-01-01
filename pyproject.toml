@@ -74,7 +74,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.17.7,<0.18",
+    "ruff>=0.17.8,<0.18",
     # Pinned: a new pyright release adds checks and turns a green gate red without a
     # code change. CI and `make type-check` both use this one type checker.
     "pyright==1.1.414",
