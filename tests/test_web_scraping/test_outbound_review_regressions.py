@@ -7,7 +7,16 @@ import pytest
 from mcp_toolkit.framework.net_safety import validate_global_url
 from mcp_toolkit.framework.testing import MCPTestClient
 from mcp_toolkit.servers.web_scraping import server
+from mcp_toolkit.servers.web_scraping.extractor import MockExtractorLLM
 from mcp_toolkit.servers.web_scraping.scraper import WebScraper
+
+
+@pytest.fixture(autouse=True)
+def extraction_model():
+    """extract_data is a tool only while a model is set."""
+    server.configure(llm=MockExtractorLLM())
+    yield
+    server.configure()
 
 
 @pytest.mark.parametrize(

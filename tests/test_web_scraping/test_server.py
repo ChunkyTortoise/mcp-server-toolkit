@@ -1,5 +1,7 @@
 """Tests for web scraping MCP server."""
 
+import subprocess
+import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -8,6 +10,12 @@ from mcp_toolkit.framework.testing import MCPTestClient
 from mcp_toolkit.servers.web_scraping import server as ws_server
 from mcp_toolkit.servers.web_scraping.extractor import MockExtractorLLM
 from mcp_toolkit.servers.web_scraping.scraper import ScrapedPage, WebScraper
+
+
+@pytest.fixture(autouse=True)
+def restore_server():
+    yield
+    ws_server.configure()
 
 
 @pytest.fixture
@@ -176,6 +184,7 @@ class TestExtractDataTool:
             text="",
             error="Not Found",
         )
+        ws_server.configure(llm=MockExtractorLLM())
         ws_server._scraper = mock_scraper
         client = MCPTestClient(ws_server.mcp)
         result = await client.call_tool_result(
@@ -194,11 +203,28 @@ class TestExtractDataTool:
         ws_server.configure(llm=llm, requests_per_second=100, respect_robots=False)
         ws_server._scraper = mock_scraper
         client = MCPTestClient(ws_server.mcp)
-        result = await client.call_tool(
+        response = await client.call_tool_result(
             "extract_data",
             {"url": "https://example.com", "description": "test content"},
         )
+        assert response.is_error
+        result = response.content[0].text
+        assert "did not return valid JSON" in result
         assert "error" in result.lower() or "json" in result.lower()
+
+    async def test_model_failure_is_an_error_without_provider_detail(self, mock_scraper):
+        class Broken:
+            async def generate(self, prompt: str) -> str:
+                raise RuntimeError("401 for key sk-sentinel")
+
+        ws_server.configure(llm=Broken(), requests_per_second=100, respect_robots=False)
+        ws_server._scraper = mock_scraper
+        result = await MCPTestClient(ws_server.mcp).call_tool_result(
+            "extract_data", {"url": "https://example.com", "description": "anything"}
+        )
+        assert result.is_error
+        assert "model call did not succeed" in result.content[0].text
+        assert "sk-sentinel" not in result.content[0].text
 
 
 class TestToolListing:
@@ -212,3 +238,32 @@ class TestToolListing:
         tools = await configured_server.list_tools()
         for tool in tools:
             assert tool["description"], f"Tool {tool['name']} missing description"
+
+    async def test_extract_data_is_not_offered_without_a_model(self, configured_server):
+        """The installed command has no model, so it must not promise extraction."""
+        ws_server.configure()
+        names = {t["name"] for t in await configured_server.list_tools()}
+        assert names == {"scrape_url"}
+
+    async def test_configure_twice_keeps_one_working_tool(self, configured_server, mock_scraper):
+        llm = MockExtractorLLM()
+        llm.add_response("content", '{"from": "second"}')
+        ws_server.configure(llm=llm)
+        ws_server._scraper = mock_scraper
+        names = [t["name"] for t in await configured_server.list_tools()]
+        assert sorted(names) == ["extract_data", "scrape_url"]
+        result = await configured_server.call_tool(
+            "extract_data", {"url": "https://example.com", "description": "x"}
+        )
+        assert "second" in result
+
+
+def test_fresh_import_offers_only_scrape_url():
+    code = (
+        "import asyncio\n"
+        "from mcp_toolkit.framework.testing import MCPTestClient\n"
+        "from mcp_toolkit.servers.web_scraping.server import mcp\n"
+        "print([t['name'] for t in asyncio.run(MCPTestClient(mcp).list_tools())])\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "['scrape_url']"

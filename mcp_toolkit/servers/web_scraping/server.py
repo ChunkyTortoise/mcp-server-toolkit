@@ -1,7 +1,12 @@
-"""Web Scraping MCP Server, agent-driven scraping with structured extraction."""
+"""Web Scraping MCP Server, agent-driven scraping with structured extraction.
+
+``extract_data`` needs a model, so it is offered only after ``configure(llm=...)``.
+The ``mcp-toolkit-web`` command has none and serves ``scrape_url`` alone.
+"""
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -11,7 +16,6 @@ from mcp_toolkit import __version__
 from mcp_toolkit.framework.base_server import EnhancedMCP
 from mcp_toolkit.servers.web_scraping.extractor import (
     DataExtractor,
-    DefaultLLMProvider,
     LLMProvider,
 )
 from mcp_toolkit.servers.web_scraping.scraper import ScrapedPage, WebScraper
@@ -21,7 +25,7 @@ logger = logging.getLogger(__name__)
 mcp = EnhancedMCP("web-scraping", version=__version__)
 
 _scraper = WebScraper()
-_extractor = DataExtractor()
+_extractor: DataExtractor | None = None
 
 
 def configure(
@@ -29,13 +33,22 @@ def configure(
     requests_per_second: float = 1.0,
     respect_robots: bool = True,
 ) -> None:
-    """Configure the web scraping server."""
+    """Configure the web scraping server.
+
+    ``extract_data`` is a tool only while an ``llm`` is set. Without one it would
+    have nothing to extract with.
+    """
     global _scraper, _extractor
     _scraper = WebScraper(
         requests_per_second=requests_per_second,
         respect_robots=respect_robots,
     )
-    _extractor = DataExtractor(llm=llm or DefaultLLMProvider())
+    if _extractor is not None:
+        mcp.remove_tool("extract_data")
+        _extractor = None
+    if llm is not None:
+        _extractor = DataExtractor(llm=llm)
+        mcp.tool()(extract_data)
 
 
 async def _scrape_page(url: str, css_selector: str | None = None) -> ScrapedPage:
@@ -85,7 +98,6 @@ async def scrape_url(
     return "\n".join(parts)
 
 
-@mcp.tool()
 async def extract_data(
     url: str,
     description: str,
@@ -101,17 +113,22 @@ async def extract_data(
     Returns:
         Extracted data as formatted JSON.
     """
+    extractor = _extractor
+    if extractor is None:
+        raise ToolError("No model is configured for extraction")
     page = await _scrape_page(url)
 
     if schema:
-        result = await _extractor.extract_with_schema(page.text, schema, source_url=url)
+        result = await extractor.extract_with_schema(page.text, schema, source_url=url)
     else:
-        result = await _extractor.extract_freeform(page.text, description, source_url=url)
+        result = await extractor.extract_freeform(page.text, description, source_url=url)
 
     if not result.success:
-        return f"Extraction error: {result.error}"
-
-    import json
+        # The provider's own message can carry keys or URLs, so it is not passed on.
+        logger.warning("Extraction failed")
+        if (result.error or "").startswith("Invalid JSON"):
+            raise ToolError("Extraction failed: the model did not return valid JSON")
+        raise ToolError("Extraction failed: the model call did not succeed")
 
     return f"**Extracted from:** {url}\n\n```json\n{json.dumps(result.data, indent=2)}\n```"
 
