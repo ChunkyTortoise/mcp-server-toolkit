@@ -46,6 +46,7 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Changed
 
+- `database_query`: a query that fails for a mistake in its SQL now says which kind and where, for example `Query failed: no such column (line 2, character 3)`. Before, every such mistake was `Query failed`, which was the reply to 3 of the 34 `run_sql` calls in `evals/live_model`. The text is still fixed: no SQL, value, name or driver message is returned.
 - `query_cheap` and `query_best` log a warning with the provider's name and the exception type when a provider fails and the next one is tried. Before, the failure left no log line. The exception message is left out because it can hold an API key.
 - Dependency minimums: PyJWT 2.15.1, `opentelemetry-exporter-otlp-proto-http` 1.45.2, and for development pytest-asyncio 1.5.0 and ruff 0.17.7. The `auth` extra now asks for `PyJWT[crypto]`. It named an extra that PyJWT does not have, so `cryptography`, needed for RS256, was installed only because `mcp` requires it.
 - `cached_tool` accepts JSON values, tuples, pydantic models, enums, bytes, dates, datetimes, decimals and UUIDs as cacheable arguments. A call with any other type, such as `SecretStr`, a set or a dataclass, runs uncached and logs one warning per tool; `cache_key()` raises `ValueError` for it. Keys for plain JSON arguments are unchanged. For a model, `cache_key()` needs the same fields the call sent, because a field left out and a field sent with its default are different arguments.

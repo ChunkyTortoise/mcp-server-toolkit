@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -69,6 +70,26 @@ _DB_ERROR_MESSAGES = {
     "ReadOnlySQLTransactionError": "Query refused: read-only transaction",
 }
 
+# Mistakes in the caller's SQL, which the caller can fix. The place in the SQL is added when
+# the driver gives one. Its message and hint are not: they can hold a cell, or the name of a
+# column the role cannot read.
+_SQL_MISTAKES = {
+    "PostgresSyntaxError": "syntax error",
+    "UndefinedTableError": "no such table",
+    "UndefinedColumnError": "no such column",
+    "UndefinedFunctionError": "no function or operator takes these argument types, a cast may help",
+    "UndefinedObjectError": "no such type or other named object",
+    "AmbiguousColumnError": "ambiguous column name, add the table name",
+    "GroupingError": "a selected column must be in GROUP BY or inside an aggregate",
+    "DatatypeMismatchError": "the types do not match",
+    "InvalidTextRepresentationError": "a value does not fit the requested type",
+    "InvalidDatetimeFormatError": "a value is not a valid date or time",
+    "DatetimeFieldOverflowError": "a date or time is out of range",
+    "NumericValueOutOfRangeError": "a number is out of range",
+    "DivisionByZeroError": "division by zero",
+    "CardinalityViolationError": "a subquery used as a value returned more than one row",
+}
+
 _CHECK_UNAVAILABLE = "SQL checking is unavailable, so no query was run"
 
 # Room kept after generated SQL, so that a notice about cut or missing results always fits.
@@ -110,6 +131,21 @@ class DatabaseServerSettings:
                 raise ValueError(f"{name} must be a positive integer")
         if self.http is not None and bool(self.jwks_uri) == bool(self.jwt_secret):
             raise ValueError("HTTP mode needs exactly one of jwks_uri and jwt_secret")
+
+
+def _query_error(exc: Exception, sql: str) -> str:
+    """Fixed text for a failed query, plus where in ``sql`` the mistake is, if known."""
+    name = type(exc).__name__
+    mistake = _SQL_MISTAKES.get(name)
+    if mistake is None:
+        return _DB_ERROR_MESSAGES.get(name, "Query failed")
+    # Postgres counts characters from 1, and sends the number as text.
+    position = str(getattr(exc, "position", None))
+    if re.fullmatch("[0-9]{1,9}", position) and 1 <= int(position) <= len(sql) + 1:
+        before = sql[: int(position) - 1]
+        line, character = before.count("\n") + 1, len(before) - before.rfind("\n")
+        mistake += f" (line {line}, character {character})"
+    return f"Query failed: {mistake}"
 
 
 def _cell(value: Any, limit: int) -> str:
@@ -250,9 +286,8 @@ def create_server(
         try:
             rows, truncated = await db_client.fetch_bounded(sql, settings.max_rows)
         except Exception as exc:
-            name = type(exc).__name__
-            logger.warning("database_query query failed: %s", name)
-            raise ToolError(_DB_ERROR_MESSAGES.get(name, "Query failed")) from None
+            logger.warning("database_query query failed: %s", type(exc).__name__)
+            raise ToolError(_query_error(exc, sql)) from None
         room = settings.max_output_chars - len(heading)
         return heading + _format_rows(rows, truncated, settings, room)
 
