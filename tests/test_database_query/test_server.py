@@ -80,6 +80,7 @@ class TestFactory:
             {"max_output_chars": 0},
             {"max_rows": True},
             {"max_cell_chars": 0},
+            {"schema_cache_seconds": 0},
         ],
     )
     def test_settings_reject_non_positive_limits(self, kwargs):
@@ -301,6 +302,51 @@ class TestListTables:
         text = result.content[0].text
         assert "users" in text and "orders" in text
         assert "DROP TABLE" not in text
+
+    async def test_listing_is_read_again_after_its_cache_time(self, mock_db, monkeypatch):
+        now = 1000.0
+        monkeypatch.setattr(db_server.time, "monotonic", lambda: now)
+        settings = DatabaseServerSettings(schema_cache_seconds=30)
+        client = MCPTestClient(create_server(settings, mock_db))
+        assert "added_later" not in await client.call_tool("list_tables", {})
+        queries = len(mock_db.queries)
+        mock_db.add_table("added_later", columns=[])
+        now += 29
+        assert "added_later" not in await client.call_tool("list_tables", {})
+        assert len(mock_db.queries) == queries  # still served from the cache
+        now += 1
+        assert "added_later" in await client.call_tool("list_tables", {})
+
+    async def test_an_expired_listing_is_not_served_when_the_database_fails(
+        self, mock_db, monkeypatch
+    ):
+        now = 1000.0
+        monkeypatch.setattr(db_server.time, "monotonic", lambda: now)
+        client = MCPTestClient(create_server(DatabaseServerSettings(), mock_db))
+        await client.call_tool("list_tables", {})
+
+        async def fail(query):
+            raise RuntimeError("down")
+
+        mock_db.fetch = fail
+        now += 3600
+        result = await client.call_tool_result("list_tables", {})
+        assert result.is_error and result.content[0].text.endswith("Schema unavailable")
+
+    async def test_unreadable_keys_are_reported_and_the_tables_still_listed(self, mock_db, caplog):
+        fetch = mock_db.fetch
+
+        async def no_keys(query):
+            if "pg_constraint" in query:
+                raise RuntimeError("password=hunter2")
+            return await fetch(query)
+
+        mock_db.fetch = no_keys
+        client = MCPTestClient(create_server(DatabaseServerSettings(), mock_db))
+        text = await client.call_tool("list_tables", {})
+        assert "CREATE TABLE public.users" in text
+        assert "-- Primary and foreign keys could not be read" in text
+        assert "hunter2" not in text + caplog.text
 
     async def test_schema_failure_is_generic(self, mock_db):
         async def fail(query):
@@ -749,6 +795,14 @@ def test_deployment_table_matches_the_defaults():
     code = re.findall(r'_positive_env\("(MCP_DB_\w+)", ([\d_]+)\)', source)
     assert len(code) == 5
     assert dict(table) == {name: value.replace("_", "") for name, value in code}
+
+
+def test_deployment_names_the_schema_cache_default():
+    from pathlib import Path
+
+    seconds = DatabaseServerSettings().schema_cache_seconds
+    text = (Path(__file__).resolve().parents[2] / "docs/DEPLOYMENT.md").read_text()
+    assert f"up to {seconds} seconds old (`schema_cache_seconds`" in text
 
 
 def test_new_settings_come_last_so_positional_callers_keep_working():

@@ -57,6 +57,9 @@ All notable changes to mcp-server-toolkit are documented here.
 
 ### Fixed
 
+- `database_query`: `list_tables`, and the schema text sent to an `llm`, now show primary and foreign keys. The code for printing them existed, but nothing read them from the database. A key that names a table or column the role cannot see is left out, and the list says so when the keys could not be read.
+- `database_query`: a column whose name is not a plain identifier (letters, digits and `_`, not starting with a digit) is left out of `list_tables` and of the schema text sent to an `llm`, with the keys that use it. Before, such a name was printed as it is, so a name with a line break could put instructions in the prompt. The listing says how many columns each table has left out. The same identifier check, also used for vector search names, no longer accepts a line break at the end.
+- `database_query`: the schema is read again after 60 seconds (`DatabaseServerSettings.schema_cache_seconds`). Before, a server kept the first listing until it was restarted, so new tables never appeared and dropped ones stayed.
 - The shipped servers and the gateway example report the package version to clients. Before, `serverInfo.version` was empty. The conformance suite found it.
 - `explain_query` refuses generated SQL that holds more than one statement, as `run_sql` and `query_database` already did. Before, it showed two reads such as `SELECT 1; SELECT 2` as valid SQL. `SQLGenerator.validate()` and `generate_and_validate()` now apply the same one-statement rule.
 - The README reported the adversarial corpus as one figure over cases to block and cases to let through. The two are now counted apart: 20 of 24 blocked, 4 of 5 passed. 16 cases that the gate cannot fail still run and are not counted. Case inj-07 now carries a well-formed token signed with another secret; before, it was refused as malformed and never reached the signature check.

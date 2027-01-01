@@ -22,6 +22,7 @@ import argparse
 import logging
 import os
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -93,6 +94,7 @@ class DatabaseServerSettings:
     exactly one of ``jwks_uri`` and ``jwt_secret`` is required, and each verified caller
     may call ``run_sql`` ``max_calls_per_minute`` times a minute in this process. The two
     tools that call an ``llm`` have the same limit, each counted on its own.
+    The schema listing is read again once it is ``schema_cache_seconds`` old.
     """
 
     max_rows: int = 100
@@ -102,9 +104,16 @@ class DatabaseServerSettings:
     jwks_uri: str | None = None
     jwt_secret: str | None = None
     max_calls_per_minute: int = 60
+    schema_cache_seconds: int = 60
 
     def __post_init__(self) -> None:
-        for name in ("max_rows", "max_output_chars", "max_cell_chars", "max_calls_per_minute"):
+        for name in (
+            "max_rows",
+            "max_output_chars",
+            "max_cell_chars",
+            "max_calls_per_minute",
+            "schema_cache_seconds",
+        ):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -222,11 +231,13 @@ def create_server(
         "database-query", version=__version__, lifespan=lifespan, **_auth_kwargs(settings)
     )
     inspector = SchemaInspector(db=db_client)
-    schema_cache: list[DatabaseSchema] = []
+    cached: tuple[float, DatabaseSchema] | None = None  # when it was read, and the schema
 
     async def get_schema() -> DatabaseSchema:
-        if schema_cache:
-            return schema_cache[0]
+        nonlocal cached
+        now = time.monotonic()
+        if cached is not None and now - cached[0] < settings.schema_cache_seconds:
+            return cached[1]
         if db_client is None:
             return DatabaseSchema()
         try:
@@ -234,7 +245,7 @@ def create_server(
         except Exception as exc:
             logger.warning("database_query schema inspection failed: %s", type(exc).__name__)
             raise ToolError("Schema unavailable") from None
-        schema_cache.append(schema)
+        cached = (now, schema)
         return schema
 
     async def run_validated(sql: str, heading: str = "") -> str:
@@ -278,7 +289,7 @@ def create_server(
 
     @server.traced_tool(title="List tables", annotations=READ_ONLY)
     async def list_tables() -> str:
-        """List the tables this connection can see, with their columns."""
+        """List the tables this connection can see, with their columns and keys."""
         schema = await get_schema()
         if not schema.tables:
             return "No tables found. Is the database connected?"[: settings.max_output_chars]
