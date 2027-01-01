@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Quality eval runner - executes tasks and optionally scores with LLM-as-judge.
+"""Runs fixed checks of this library's code, and can score them with LLM-as-judge.
+
+Without --judge no model is called: these are unit-style checks, not an eval of a model.
 
 Usage:
     python evals/quality/runner.py                 # deterministic tasks only
@@ -80,6 +82,10 @@ def _render_results(results: list[TaskResult], use_judge: bool) -> str:
         "",
         f"Last run: {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}",
         f"Mode: {'deterministic + LLM-as-judge' if use_judge else 'deterministic only'}",
+        "",
+        "These are fixed checks of this library's own code (routing, cost, JWT, cache), close "
+        "to unit tests. They do not measure a model's answers. "
+        + ("Only the judge calls a model." if use_judge else "No model is called."),
         "",
         "## Summary",
         "",

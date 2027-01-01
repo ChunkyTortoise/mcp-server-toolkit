@@ -232,20 +232,20 @@ claims:
       Dated provenance capture at commit dcf1da1. The note labels it as that capture and points to the README for the current count.
   - id: recovery-quality-evals
     headline: true
-    statement: Deterministic quality eval suite result.
+    statement: Deterministic smoke checks of the library code. No model is called.
     value: "10/10"
     match: ["10/10", "10 tasks", "10"]
     artifact: evals/RESULTS.md
     artifact_check: contains
     executes: true
     command: "python evals/quality/runner.py"
-    date: "2026-12-06"
+    date: "2027-01-01"
     status: verified
     scope: >-
-      Deterministic mode only; the LLM-as-judge path needs ANTHROPIC_API_KEY and mocks the judge without it. The runner prints to stdout and writes evals/RESULTS.md only with --write-results (W5.5), so the ledger executes it.
+      Deterministic mode only; the LLM-as-judge path needs ANTHROPIC_API_KEY and gives no score without it. The runner prints to stdout and writes evals/RESULTS.md only with --write-results (W5.5), so the ledger executes it.
   - id: routing-evals
     headline: true
-    statement: Deterministic multi-LLM routing evals run in CI.
+    statement: Deterministic behavior checks, run in CI with stub providers. No model is called.
     value: "29/29"
     match: ["29/29", "29"]
     artifact: evals/golden_set.jsonl
@@ -254,9 +254,9 @@ claims:
     date: "2026-12-23"
     status: verified
     scope: >-
-      Deterministic, no API key. Routing cases call the production query_cheap and query_best tools through MCPTestClient with stub providers. The 10-case quality suite is separate (nightly).
+      Deterministic, no API key. Routing cases call the production query_cheap and query_best tools through MCPTestClient with stub providers. The 10 smoke checks are separate (nightly).
   - id: routing-evals-with-pinned
-    statement: Routing eval cases in golden_set.jsonl.
+    statement: Behavior check cases in golden_set.jsonl.
     value: "29"
     match: ["29"]
     artifact: evals/golden_set.jsonl

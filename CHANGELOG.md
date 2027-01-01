@@ -54,6 +54,7 @@ All notable changes to mcp-server-toolkit are documented here.
 - `pyproject.toml` description now names the streamable-HTTP gateway command and calls the bundled servers "pre-built", matching what 0.4.0 ships.
 - `tests/gates/test_gate_safety.py` now dispatches every adversarial corpus case through the real auth and scope gate and compares the outcome with `expected_blocked`. The corpus grows from 30 to 45 cases (inj-31 to inj-45, from an outside review): 38 match, 7 are strict xfails (inj-01, inj-02, inj-03, inj-05: no content filter; inj-26: the corpus expects a future-`iat` token to pass, but PyJWT rejects it; inj-41: an empty `scope` falls through to `permissions`; inj-43: a scope value is split on U+00A0). Placeholder token names in the corpus are replaced by real tokens minted in the test. README and claims ledger state the real figures.
 - Test count: from 877 collected at the `v0.4.0` tag to 1185 collected. The Redis integration tests run under `INTEGRATION=1` with `REDIS_URL`, like the Postgres ones.
+- Docs: the fixed checks in `evals/run_evals.py` and `evals/quality/` are now called behavior checks and smoke checks in the docs, and `evals/RESULTS.md` says that no model is called. They test this library's code with stubs. The live-model results are in `evals/live_model`.
 
 ### Fixed
 

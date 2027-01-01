@@ -111,7 +111,7 @@ This example passes the token as an argument, so the model can see it. Use that 
 | SQL statements refused or allowed as they should be | **167 of 167 refused**, **35 of 35 allowed** | 2026-12-30 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
-| Smoke checks | **10/10** | 2026-12-06 |
+| Smoke checks | **10/10** | 2027-01-01 |
 
 Of the 5 known gaps, four are text attacks that a token check cannot see, and one is a wrong label. Each is pinned by a test that fails if the behavior changes. The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
 
