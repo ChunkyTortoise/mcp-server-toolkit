@@ -17,7 +17,8 @@ _SYSTEM_SCHEMAS = "('pg_catalog', 'information_schema')"
 
 # information_schema shows constraints only to a role with more than SELECT, so a read-only
 # role gets none there. pg_constraint shows every table's keys, also of tables the role
-# cannot read: _add_keys() drops those.
+# cannot read: _add_keys() drops those. A foreign key to a partitioned table has one more row
+# per partition, whose parent constraint is on the same table: NOT EXISTS drops those.
 _KEYS_SQL = (
     "SELECT c.conname AS key_name, c.contype::text AS key_type, "
     "n.nspname AS table_schema, r.relname AS table_name, a.attname AS column_name, "
@@ -31,6 +32,8 @@ _KEYS_SQL = (
     "LEFT JOIN pg_catalog.pg_namespace fn ON fn.oid = fr.relnamespace "
     "LEFT JOIN pg_catalog.pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = k.ref "
     f"WHERE c.contype IN ('p', 'f') AND n.nspname NOT IN {_SYSTEM_SCHEMAS} "
+    "AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint p "
+    "WHERE p.oid = c.conparentid AND p.conrelid = c.conrelid) "
     "ORDER BY n.nspname, r.relname, c.conname, k.n"
 )
 
@@ -101,15 +104,23 @@ class DatabaseSchema:
         return "\n".join(parts)
 
 
+_KEY_FIELDS = (
+    "table_schema", "table_name", "key_name", "key_type",
+    "column_name", "ref_schema", "ref_table", "ref_column",
+)  # fmt: skip
+
+
 def _add_keys(tables: dict[tuple[str, str], TableInfo], rows: list[dict[str, Any]]) -> None:
     """Put primary and foreign keys on ``tables``, one row per key column in key order.
+
+    Raises ``KeyError`` before it changes a table if a row lacks a field.
 
     A key is left out whole if it names a table or column that is not in ``tables``: the
     role cannot read it, so its name must not be shown, and half a key would be wrong.
     """
     columns = {at: {c.name: c for c in table.columns} for at, table in tables.items()}
     keys: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
-    for row in rows:
+    for row in [{name: row[name] for name in _KEY_FIELDS} for row in rows]:
         at = (row["table_schema"], row["table_name"], row["key_name"])
         keys.setdefault(at, []).append(row)
     for (schema, name, _), parts in keys.items():
@@ -193,12 +204,10 @@ class SchemaInspector:
 
         keys_known = True
         try:
-            key_rows = await conn.fetch(_KEYS_SQL)
+            _add_keys(tables, await conn.fetch(_KEYS_SQL))
         except Exception as exc:
             logger.warning("schema inspection could not read keys: %s", type(exc).__name__)
             keys_known = False
-        else:
-            _add_keys(tables, key_rows)
 
         schema = DatabaseSchema(tables=list(tables.values()), keys_known=keys_known)
         self._cached_schema = schema

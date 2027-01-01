@@ -1266,3 +1266,28 @@ async def test_integration_schema_shows_keys_to_a_select_only_role(reader_pool, 
     assert "  FOREIGN KEY (x, y) REFERENCES public.key_parent (b, a)" in child
     assert "  PRIMARY KEY (b, a)" in parent
     assert "key_secret" not in text and "hidden_col" not in text
+
+
+@pytestmark_integration
+async def test_integration_key_to_a_partitioned_table_is_listed_once(reader_pool, admin_pool):
+    """Postgres keeps an extra constraint row per partition; a partition's own key stays."""
+    from mcp_toolkit.servers.database_query.schema_inspector import SchemaInspector
+
+    drop = "DROP TABLE IF EXISTS part_child, part_parent"
+    async with admin_pool.acquire() as admin:
+        await admin.execute(drop)
+        try:
+            await admin.execute(
+                "CREATE TABLE part_parent (id int PRIMARY KEY) PARTITION BY RANGE (id);"
+                "CREATE TABLE part_one PARTITION OF part_parent FOR VALUES FROM (0) TO (10);"
+                "CREATE TABLE part_two PARTITION OF part_parent FOR VALUES FROM (10) TO (20);"
+                "CREATE TABLE part_child (x int REFERENCES part_parent);"
+                "GRANT SELECT ON part_parent, part_one, part_two, part_child TO mcp_reader;"
+            )
+            schema = await SchemaInspector().inspect(PostgresClient(pool=reader_pool))
+        finally:
+            await admin.execute(drop)
+    tables = {t.name: t.to_ddl() for t in schema.tables}
+    assert "  x integer REFERENCES public.part_parent (id)\n);" in tables["part_child"]
+    assert tables["part_child"].count("REFERENCES") == 1
+    assert "PRIMARY KEY" in tables["part_one"]

@@ -88,6 +88,11 @@ class TestKeys:
         )
         assert "hidden" not in text and "KEY" not in text and "REFERENCES" not in text
 
+    async def test_a_client_that_answers_the_key_query_with_other_rows_still_lists_tables(self):
+        text = await ddl({"t": ["id"]}, [key("t_pk", "t", "id"), {"table_name": "t"}])
+        assert "-- Primary and foreign keys could not be read" in text
+        assert "CREATE TABLE public.t" in text and "PRIMARY KEY" not in text
+
 
 class TestValidateIdentifier:
     def test_valid_identifiers(self):
