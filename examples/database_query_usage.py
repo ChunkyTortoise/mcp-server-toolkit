@@ -36,7 +36,7 @@ class DemoClient:
         )
 
     async def fetch(self, query: str) -> list[dict[str, Any]]:
-        """Answer the two catalog queries behind list_tables, which SQLite does not have."""
+        """Answer the table and column queries behind list_tables, which SQLite does not have."""
         table = {"table_schema": "public", "table_name": "items"}
         if "information_schema.tables" in query:
             return [table]

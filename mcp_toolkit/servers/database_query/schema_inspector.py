@@ -15,6 +15,25 @@ _validate_identifier = validate_identifier
 
 _SYSTEM_SCHEMAS = "('pg_catalog', 'information_schema')"
 
+# information_schema shows constraints only to a role with more than SELECT, so a read-only
+# role gets none there. pg_constraint shows every table's keys, also of tables the role
+# cannot read: _add_keys() drops those.
+_KEYS_SQL = (
+    "SELECT c.conname AS key_name, c.contype::text AS key_type, "
+    "n.nspname AS table_schema, r.relname AS table_name, a.attname AS column_name, "
+    "fn.nspname AS ref_schema, fr.relname AS ref_table, fa.attname AS ref_column "
+    "FROM pg_catalog.pg_constraint c "
+    "JOIN pg_catalog.pg_class r ON r.oid = c.conrelid "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace "
+    "CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k (col, ref, n) "
+    "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.col "
+    "LEFT JOIN pg_catalog.pg_class fr ON fr.oid = c.confrelid "
+    "LEFT JOIN pg_catalog.pg_namespace fn ON fn.oid = fr.relnamespace "
+    "LEFT JOIN pg_catalog.pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = k.ref "
+    f"WHERE c.contype IN ('p', 'f') AND n.nspname NOT IN {_SYSTEM_SCHEMAS} "
+    "ORDER BY n.nspname, r.relname, c.conname, k.n"
+)
+
 
 def _is_identifier(name: Any) -> bool:
     try:
@@ -35,7 +54,7 @@ class ColumnInfo:
     name: str
     data_type: str
     is_nullable: bool = True
-    is_primary_key: bool = False
+    is_primary_key: bool = False  # the whole key; see TableInfo.table_keys for a composite one
     default_value: str | None = None
     foreign_key: str | None = None
 
@@ -46,6 +65,7 @@ class TableInfo:
     schema: str = "public"
     columns: list[ColumnInfo] = field(default_factory=list)
     row_count_estimate: int | None = None  # None: not known. inspect() never counts rows.
+    table_keys: list[str] = field(default_factory=list)  # DDL of keys that no one column can hold
 
     def to_ddl(self) -> str:
         """Generate a CREATE TABLE DDL string for LLM context."""
@@ -59,17 +79,20 @@ class TableInfo:
             if c.foreign_key:
                 parts.append(f"REFERENCES {c.foreign_key}")
             cols.append(" ".join(parts))
-        col_str = ",\n".join(cols)
+        col_str = ",\n".join(cols + [f"  {key}" for key in self.table_keys])
         return f"CREATE TABLE {self.schema}.{self.name} (\n{col_str}\n);"
 
 
 @dataclass
 class DatabaseSchema:
     tables: list[TableInfo] = field(default_factory=list)
+    keys_known: bool = True  # False: the key query failed, so a missing key means nothing
 
     def to_context(self) -> str:
         """Generate a full schema context string for LLM prompts."""
         parts = [f"-- Database schema ({len(self.tables)} tables)\n"]
+        if not self.keys_known:
+            parts.append("-- Primary and foreign keys could not be read\n")
         for table in self.tables:
             parts.append(table.to_ddl())
             if table.row_count_estimate is not None:
@@ -78,8 +101,43 @@ class DatabaseSchema:
         return "\n".join(parts)
 
 
+def _add_keys(tables: dict[tuple[str, str], TableInfo], rows: list[dict[str, Any]]) -> None:
+    """Put primary and foreign keys on ``tables``, one row per key column in key order.
+
+    A key is left out whole if it names a table or column that is not in ``tables``: the
+    role cannot read it, so its name must not be shown, and half a key would be wrong.
+    """
+    columns = {at: {c.name: c for c in table.columns} for at, table in tables.items()}
+    keys: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        at = (row["table_schema"], row["table_name"], row["key_name"])
+        keys.setdefault(at, []).append(row)
+    for (schema, name, _), parts in keys.items():
+        own = columns.get((schema, name), {})
+        names = [part["column_name"] for part in parts]
+        if not all(column in own for column in names):
+            continue
+        if parts[0]["key_type"] == "p":
+            if len(names) == 1:
+                own[names[0]].is_primary_key = True
+            else:
+                tables[(schema, name)].table_keys.append(f"PRIMARY KEY ({', '.join(names)})")
+            continue
+        ref = (parts[0]["ref_schema"], parts[0]["ref_table"])
+        ref_names = [part["ref_column"] for part in parts]
+        if not all(column in columns.get(ref, {}) for column in ref_names):
+            continue
+        target = f"{ref[0]}.{ref[1]} ({', '.join(ref_names)})"
+        if len(names) == 1 and own[names[0]].foreign_key is None:
+            own[names[0]].foreign_key = target
+        else:
+            tables[(schema, name)].table_keys.append(
+                f"FOREIGN KEY ({', '.join(names)}) REFERENCES {target}"
+            )
+
+
 class SchemaInspector:
-    """Inspects database schema via information_schema queries."""
+    """Inspects database schema via catalog queries."""
 
     def __init__(self, db: DatabaseConnection | None = None) -> None:
         self._db = db
@@ -88,9 +146,11 @@ class SchemaInspector:
     async def inspect(self, db: DatabaseConnection | None = None) -> DatabaseSchema:
         """Inspect the database and return schema information.
 
-        Two fixed queries, no interpolated names. Tables or schemas whose names are
+        Three fixed queries, no interpolated names. Tables or schemas whose names are
         not plain identifiers are skipped: their names would reach the LLM prompt
         unquoted, and one odd name must not make the whole schema unavailable.
+        For the same reason a failed key query still returns the tables, with
+        ``keys_known`` False.
         """
         conn = db or self._db
         if conn is None:
@@ -131,7 +191,16 @@ class SchemaInspector:
         if skipped:
             logger.info("schema inspection skipped %d non-identifier table names", skipped)
 
-        schema = DatabaseSchema(tables=list(tables.values()))
+        keys_known = True
+        try:
+            key_rows = await conn.fetch(_KEYS_SQL)
+        except Exception as exc:
+            logger.warning("schema inspection could not read keys: %s", type(exc).__name__)
+            keys_known = False
+        else:
+            _add_keys(tables, key_rows)
+
+        schema = DatabaseSchema(tables=list(tables.values()), keys_known=keys_known)
         self._cached_schema = schema
         return schema
 

@@ -5,8 +5,88 @@ import pytest
 pytest.importorskip("sqlglot")
 
 from mcp_toolkit.servers.database_query.schema_inspector import (
+    SchemaInspector,
     _validate_identifier,
 )
+
+
+class Catalog:
+    """Answers the three catalog queries: a role that sees ``columns`` and these key rows."""
+
+    def __init__(self, columns, keys):
+        self.columns, self.keys = columns, keys
+
+    async def fetch(self, query):
+        if "pg_constraint" in query:
+            return self.keys
+        rows = [
+            {"table_schema": "public", "table_name": table, "column_name": column}
+            for table, names in self.columns.items()
+            for column in names
+        ]
+        if "information_schema.tables" in query:
+            return [{"table_schema": "public", "table_name": table} for table in self.columns]
+        return [{**row, "data_type": "integer", "is_nullable": "NO"} for row in rows]
+
+
+def key(name, table, column, ref_table=None, ref_column=None):
+    return {
+        "key_name": name,
+        "key_type": "f" if ref_table else "p",
+        "table_schema": "public",
+        "table_name": table,
+        "column_name": column,
+        "ref_schema": "public" if ref_table else None,
+        "ref_table": ref_table,
+        "ref_column": ref_column,
+    }
+
+
+async def ddl(columns, keys):
+    return (await SchemaInspector().inspect(Catalog(columns, keys))).to_context()
+
+
+class TestKeys:
+    async def test_single_column_keys_are_on_their_column(self):
+        text = await ddl(
+            {"parent": ["id"], "child": ["id", "parent_id"]},
+            [key("c_pk", "child", "id"), key("c_fk", "child", "parent_id", "parent", "id")],
+        )
+        assert "  id integer PRIMARY KEY NOT NULL,\n" in text
+        assert "  parent_id integer NOT NULL REFERENCES public.parent (id)\n" in text
+
+    async def test_keys_of_several_columns_keep_their_order(self):
+        text = await ddl(
+            {"parent": ["a", "b"], "child": ["x", "y"]},
+            [
+                key("p_pk", "parent", "b"),
+                key("p_pk", "parent", "a"),
+                key("c_fk", "child", "x", "parent", "b"),
+                key("c_fk", "child", "y", "parent", "a"),
+            ],
+        )
+        assert "  b integer NOT NULL,\n  PRIMARY KEY (b, a)\n);" in text
+        assert "  FOREIGN KEY (x, y) REFERENCES public.parent (b, a)\n);" in text
+
+    async def test_two_foreign_keys_on_one_column_are_both_listed(self):
+        text = await ddl(
+            {"one": ["id"], "two": ["id"], "child": ["x"]},
+            [key("fk1", "child", "x", "one", "id"), key("fk2", "child", "x", "two", "id")],
+        )
+        assert "REFERENCES public.one (id)" in text and "REFERENCES public.two (id)" in text
+
+    async def test_a_key_that_names_something_the_role_cannot_see_is_left_out(self):
+        text = await ddl(
+            {"parent": ["id"], "child": ["id", "x"]},
+            [
+                key("c_pk", "child", "id"),
+                key("c_pk", "child", "hidden_part"),
+                key("fk1", "child", "x", "hidden_table", "id"),
+                key("fk2", "child", "x", "parent", "hidden_column"),
+                key("h_pk", "hidden_table", "id"),
+            ],
+        )
+        assert "hidden" not in text and "KEY" not in text and "REFERENCES" not in text
 
 
 class TestValidateIdentifier:

@@ -51,6 +51,10 @@ allow:
     where: "docs/DEPLOYMENT.md"
     reason: >-
       Default settings of the database server, not measurements. test_deployment_table_matches_the_defaults compares the table with the code.
+  - token: "^60 seconds$"
+    where: "docs/DEPLOYMENT.md"
+    reason: >-
+      Default age limit of the schema listing, not a measurement. test_deployment_names_the_schema_cache_default compares it with the code.
 sums:
   # Parts must add up to the total, so a corpus case cannot drop out of both groups.
   - id: sql-corpus-totals

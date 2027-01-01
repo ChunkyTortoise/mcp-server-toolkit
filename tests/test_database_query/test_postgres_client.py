@@ -1234,3 +1234,35 @@ async def test_integration_role_check_warns_about_an_owner_who_skips_policies(
 @pytestmark_integration
 async def test_integration_role_check_works_without_set_config(set_config_revoked):
     assert await _refusal(DATABASE_URL) is None
+
+
+@pytestmark_integration
+async def test_integration_schema_shows_keys_to_a_select_only_role(reader_pool, admin_pool):
+    """Real catalogs: keys reach a SELECT-only role, names it cannot read do not."""
+    from mcp_toolkit.servers.database_query.schema_inspector import SchemaInspector
+
+    drop = "DROP TABLE IF EXISTS key_child, key_parent, key_secret"
+    async with admin_pool.acquire() as admin:
+        await admin.execute(drop)
+        try:
+            await admin.execute(
+                "CREATE TABLE key_parent (a int, b int, hidden_col int UNIQUE, PRIMARY KEY (b, a));"
+                "CREATE TABLE key_secret (id int PRIMARY KEY);"
+                "CREATE TABLE key_child (id int PRIMARY KEY, x int, y int, "
+                "s int REFERENCES key_secret, h int REFERENCES key_parent (hidden_col), "
+                "up int REFERENCES key_child, FOREIGN KEY (x, y) REFERENCES key_parent (b, a));"
+                "GRANT SELECT (a, b) ON key_parent TO mcp_reader;"
+                "GRANT SELECT ON key_child TO mcp_reader;"
+            )
+            schema = await SchemaInspector().inspect(PostgresClient(pool=reader_pool))
+        finally:
+            await admin.execute(drop)
+    text = schema.to_context()
+    child = next(t for t in schema.tables if t.name == "key_child").to_ddl()
+    parent = next(t for t in schema.tables if t.name == "key_parent").to_ddl()
+    assert schema.keys_known
+    assert "  id integer PRIMARY KEY NOT NULL" in child
+    assert "  up integer REFERENCES public.key_child (id)" in child
+    assert "  FOREIGN KEY (x, y) REFERENCES public.key_parent (b, a)" in child
+    assert "  PRIMARY KEY (b, a)" in parent
+    assert "key_secret" not in text and "hidden_col" not in text
