@@ -131,11 +131,14 @@ configure(store=store)
 <summary><strong>web_scraping</strong>: Agent-driven web scraping with structured data extraction</summary>
 
 ```python
-from mcp_toolkit.servers.web_scraping.server import mcp
+from mcp_toolkit.servers.web_scraping.server import configure, mcp
+
+configure(llm=my_llm)  # any object with `async def generate(prompt) -> str`
 
 # Tools available:
 # - scrape_url(url="https://example.com", css_selector=".price")
 # - extract_data(url="...", description="product prices", schema={"name": "str", "price": "float"})
+#   Offered only when configure() was given an llm. The mcp-toolkit-web command has none.
 ```
 
 </details>
