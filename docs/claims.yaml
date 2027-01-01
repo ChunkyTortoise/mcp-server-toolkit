@@ -36,6 +36,7 @@ docs_scanned:
   - docs/LIMITS.md
   - docs/DEPLOYMENT.md
   - docs/CASE_STUDY.md
+  - docs/COMPARISON.md
   - docs/VERIFIED_DEMO.md
   - examples/README.md
   - evals/RESULTS.md

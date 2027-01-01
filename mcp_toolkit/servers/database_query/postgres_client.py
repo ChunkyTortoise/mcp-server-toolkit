@@ -6,7 +6,7 @@ Requires the ``database`` extra.
 
 Enforces read-only access with the shared sqlglot AST allowlist in sql_safety.py
 (validate_read_only). This is defense in depth, not a security boundary: also connect
-with a read-only Postgres role (for example default_transaction_read_only = on).
+with a Postgres role that has only SELECT grants.
 Supports pgvector similarity search when the vector extension is installed.
 
 Usage:
