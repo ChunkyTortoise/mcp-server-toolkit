@@ -219,6 +219,41 @@ class TestRunSql:
         assert result.is_error
         assert result.content[0].text.endswith("Query failed")
 
+    @pytest.mark.parametrize(
+        ("error", "position", "reply"),
+        [
+            ("PostgresSyntaxError", "17", "Query failed: syntax error (line 2, character 8)"),
+            ("UndefinedTableError", "15", "Query failed: no such table (line 2, character 6)"),
+            ("UndefinedColumnError", "1", "Query failed: no such column (line 1, character 1)"),
+            # No usable position: say only what kind of mistake it was.
+            ("DivisionByZeroError", None, "Query failed: division by zero"),
+            ("PostgresSyntaxError", "0", "Query failed: syntax error"),
+            ("PostgresSyntaxError", "9999", "Query failed: syntax error"),
+            ("PostgresSyntaxError", "\u00b2", "Query failed: syntax error"),
+            ("PostgresSyntaxError", "secret-detail-123", "Query failed: syntax error"),
+            # Not the caller's mistake, so no detail, even with a position.
+            ("ConnectionDoesNotExistError", "3", "Query failed"),
+        ],
+    )
+    async def test_sql_mistake_names_its_kind_and_place_only(
+        self, mock_db, caplog, error, position, reply
+    ):
+        driver_error = type(error, (Exception,), {})("secret-detail-123")
+        driver_error.position = position
+        driver_error.hint = driver_error.detail = "secret-detail-123"
+
+        async def fail(sql, max_rows):
+            raise driver_error
+
+        mock_db.fetch_bounded = fail
+        client = MCPTestClient(create_server(DatabaseServerSettings(), mock_db))
+        with caplog.at_level(logging.DEBUG):
+            result = await client.call_tool_result("run_sql", {"sql": "SELECT 1\nFROM private_t"})
+        assert result.is_error
+        assert result.content[0].text == f"Error executing tool run_sql: {reply}"
+        assert "secret-detail-123" not in caplog.text
+        assert "private_t" not in caplog.text
+
     async def test_no_database_is_error(self, unconfigured_server):
         result = await unconfigured_server.call_tool_result("run_sql", {"sql": "SELECT 1"})
         assert result.is_error

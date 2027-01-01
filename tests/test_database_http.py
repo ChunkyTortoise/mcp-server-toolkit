@@ -293,10 +293,52 @@ async def test_sentinel_credentials_never_reach_results_or_logs(jwks, caplog):
                 (await s.call("run_sql", sql=f"SELECT * FROM {DRIVER_SENTINEL}"))[1],
                 (await s.call("list_tables"))[1],
             ]
-    assert texts[3].endswith("Query failed") and texts[4].endswith("Query failed")
+    assert "a value does not fit the requested type" in texts[3]
+    assert "no such table (line 1, character 15)" in texts[4]
     for secret in (password, bearer, DATABASE_URL, DRIVER_SENTINEL):
         assert all(secret not in text for text in texts)
         assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("sql", "reply"),
+    [
+        # These two mistakes are the ones in the three failed queries of evals/live_model.
+        (
+            "SELECT name FROM items ORDER BY id LIMIT 3 UNION ALL SELECT 'x'",
+            "syntax error (line 1, character 44)",
+        ),
+        (
+            "SELECT substr(now(), 1, 7)",
+            "no function or operator takes these argument types, a cast may help "
+            "(line 1, character 8)",
+        ),
+        ("SELECT id,\n  nme FROM items", "no such column (line 2, character 3)"),
+        # A multibyte character counts as one.
+        ("SELECT '\u6f22\u5b57', nme FROM items", "no such column (line 1, character 14)"),
+        (
+            "SELECT name, count(*) FROM items",
+            "a selected column must be in GROUP BY or inside an aggregate (line 1, character 8)",
+        ),
+        ("SELECT 1 / (id - 1) FROM items", "division by zero"),
+        # The driver's message would hold the cell: invalid input syntax ... "alpha".
+        ("SELECT name::int FROM items", "a value does not fit the requested type"),
+        ("SELECT (SELECT id FROM items)", "a subquery used as a value returned more than one row"),
+    ],
+)
+async def test_sql_mistake_says_what_to_fix(jwks, sql, reply):
+    async with session(jwks) as (_, s, _bearer):
+        is_error, text = await s.call("run_sql", sql=sql)
+    assert is_error
+    assert text == f"Error executing tool run_sql: Query failed: {reply}"
+
+
+async def test_driver_hint_about_a_column_the_role_cannot_read_stays_hidden(jwks):
+    """Postgres answers a near miss with a hint that names the real column."""
+    async with session(jwks) as (_, s, _bearer):
+        is_error, text = await s.call("run_sql", sql="SELECT secrt FROM forbidden_secrets")
+    assert is_error and "secret" not in text
+    assert text.endswith("Query failed: no such column (line 1, character 8)")
 
 
 async def test_seeded_instruction_is_returned_verbatim(jwks):
