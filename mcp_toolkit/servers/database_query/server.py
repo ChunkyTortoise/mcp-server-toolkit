@@ -69,6 +69,8 @@ _DB_ERROR_MESSAGES = {
     "QueryCanceledError": "Query cancelled: statement timeout",
     "InsufficientPrivilegeError": "Query refused: permission denied",
     "ReadOnlySQLTransactionError": "Query refused: read-only transaction",
+    "DatabaseBusyError": "Query not run: no database connection was free, try again later",
+    "CallerBusyError": "Query not run: too many of your queries are running, wait for one to end",
 }
 
 # Mistakes in the caller's SQL, which the caller can fix. The place in the SQL is added when
