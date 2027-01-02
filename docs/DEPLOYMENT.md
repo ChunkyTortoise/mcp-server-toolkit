@@ -55,7 +55,7 @@ If you build the server with an `llm`, `query_database` and `explain_query` get 
 
 A query that reaches its time limit is cancelled in Postgres, and the caller gets `Query cancelled: statement timeout`. The server then ends the transaction and resets the connection, with one second for each. A connection that does not answer in that time is closed, and the pool opens another.
 
-Over HTTP each verified caller can run only part of the queries that the connection pool has room for, so one caller cannot take every connection. A query over this limit, or one that finds no free connection, waits. If its turn does not come in time it fails with an error that starts with `Query not run`. The command uses the defaults of `PostgresClient` for the size of the pool (`max_pool_size`), the wait (`acquire_timeout_ms`) and the queries per caller (`max_queries_per_caller`). In your own server you can set them.
+Over HTTP each verified caller can run only part of the queries that the connection pool has room for, so one caller cannot take every connection. A query over this limit, or one that finds every place in the pool taken, waits. If its turn does not come in time it fails with an error that starts with `Query not run`. Opening a connection is not such a wait: a slow connect uses the query's time limit, `MCP_DB_STATEMENT_TIMEOUT_MS`. The command uses the defaults of `PostgresClient` for the size of the pool (`max_pool_size`), the wait (`acquire_timeout_ms`) and the queries per caller (`max_queries_per_caller`). In your own server you can set them.
 
 `list_tables` does not count as a query here. Each statement it sends has the limit of `MCP_DB_STATEMENT_TIMEOUT_MS`, and its wait for a connection has no limit.
 
