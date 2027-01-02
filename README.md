@@ -87,27 +87,32 @@ from mcp_toolkit import EnhancedMCP, JWTAuth, MCPTestClient
 SECRET = "replace-with-a-32-byte-or-longer-secret"
 auth = JWTAuth(secret=SECRET, audience="orders")  # HS256; RS256: swap secret for jwks_uri
 mcp = EnhancedMCP("orders")
+ORDERS = {("agent-1", "42"): "shipped", ("agent-2", "43"): "packed"}  # (owner, order id)
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
 async def get_order(order_id: str, token: str = "") -> str:
-    return f"order {order_id}: shipped"
+    caller = await auth.authenticate(token)  # the same token the decorator just checked
+    status = ORDERS.get((caller.metadata["payload"].get("sub"), order_id))
+    if status is None:
+        raise ToolError("Not found: no such order for this caller")
+    return f"order {order_id}: {status}"
 
 async def main():
     client = MCPTestClient(mcp)  # in-process MCP dispatch, no transport
     claims = {"sub": "agent-1", "aud": "orders", "scope": "orders:read", "exp": 4102444800}
     token = jwt.encode(claims, SECRET, algorithm="HS256")
-    print(await client.call_tool("get_order", {"order_id": "42", "token": token}))
-    try:
-        await client.call_tool("get_order", {"order_id": "42", "token": "forged"})
-    except ToolError as exc:
-        print(exc)
+    for order_id, sent in [("42", token), ("43", token), ("42", "forged")]:
+        try:
+            print(await client.call_tool("get_order", {"order_id": order_id, "token": sent}))
+        except ToolError as exc:
+            print(exc)
 
 asyncio.run(main())
 ```
 
-The first call prints `order 42: shipped`. The forged one prints `Error executing tool get_order: Unauthorized: malformed token`. `audience` is what makes it refuse a token made for another server. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
+The caller's own order prints `order 42: shipped`. Another caller's order gets `Not found: no such order for this caller`, and the forged token gets `Unauthorized: malformed token`. The scope says that a caller may read orders, not whose, so the function looks the order up under the user id in the verified token. `audience` makes it refuse a token made for another server. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
 
-This example passes the token as an argument, so the model can see it. Use that for local tools only. Over HTTP the server reads the token from the request header, and the tool needs no token argument. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally).
+The token is an argument here so that the example runs in one process, with no server to start. The model can see it, so use this form for local tools only. Over HTTP the token stays in the request header ([why](docs/adr/ADR-0008-transport-auth.md)), and the function reads the user id from `get_request_access_token().subject`. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally).
 
 ## Results
 

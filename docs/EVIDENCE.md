@@ -81,6 +81,6 @@ The auth and scope gate is tested against a 45-case adversarial corpus (prompt i
 Python 3.13.11, macOS arm64 (Apple M4). The cache row measures decorator overhead around a tool that only awaits `asyncio.sleep(0)`, not tool work; repeat runs printed 2.0x to 2.2x. Each number is registered in [`docs/claims.yaml`](claims.yaml), and `python scripts/check_claims.py --check` fails CI when a README number has no entry. Scope and gaps: [Decisions, failures, limits](LIMITS.md).
 
 <p align="center">
-  <img src="assets/terminal-demo.png" width="720" alt="Terminal capture. uv run python examples/guarded_tool.py prints order 42: shipped for the call with a valid scoped token, then Error executing tool get_order: Unauthorized: malformed token for the forged one. uv run pytest on tests/gates/test_gate_safety.py then reports its passes and its strict xfails, the known gaps." />
+  <img src="assets/terminal-demo.png" width="720" alt="Terminal capture. uv run python examples/guarded_tool.py prints order 42: shipped for the caller's own order, then Error executing tool get_order: Not found: no such order for this caller for another caller's order, then Error executing tool get_order: Unauthorized: malformed token for a forged token. uv run pytest on tests/gates/test_gate_safety.py then reports its passes and its strict xfails, the known gaps." />
 </p>
 <p align="center"><sub>Real output of the two commands shown. Regenerate with <code>uv run --with pillow python scripts/render_terminal_demo.py</code>.</sub></p>

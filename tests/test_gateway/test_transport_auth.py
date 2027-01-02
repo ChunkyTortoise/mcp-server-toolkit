@@ -23,7 +23,8 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from mcp_toolkit.framework.auth import JWTAuth, _hash_id
-from mcp_toolkit.framework.http_auth import require_scope
+from mcp_toolkit.framework.errors import Forbidden
+from mcp_toolkit.framework.http_auth import get_request_access_token, require_scope
 from mcp_toolkit.gateway import create_server
 from mcp_toolkit.gateway.app import HTTP_OPTIONS
 
@@ -442,6 +443,34 @@ async def test_guarded_tool_uses_the_http_identity_and_ignores_a_token_argument(
         other = mint(server, scope="orders:read orders:write", sub="other@example.test")
         assert (await refund(other, ""))[0] is False
         assert server["calls"]["guarded"] == 3
+
+
+async def test_a_tool_over_http_can_check_the_owner_against_the_verified_user():
+    """What the README says for HTTP: the user id comes from the request's token, not an argument."""
+    reader, other = "reader@example.test", "other@example.test"
+    owners = {"42": reader, "43": other}
+    async with counted_server(json_response=True) as server:
+
+        @server["server"].guarded_tool(scope="orders:read")
+        async def own_order(order_id: str) -> str:
+            if owners[order_id] != get_request_access_token().subject:
+                raise Forbidden("Forbidden: not your order")
+            return f"order {order_id}"
+
+        async def ask(sub, order_id, **extra):
+            bearer = mint(server, sub=sub)
+            session = await initialize(server, bearer)
+            arguments = {"order_id": order_id, **extra}
+            response = await call_named_tool(server, bearer, session, "own_order", arguments)
+            result = rpc_result(response, True)
+            return result["isError"], result["content"][0]["text"]
+
+        refused = (True, "Error executing tool own_order: Forbidden: not your order")
+        assert await ask(reader, "42") == (False, "order 42")
+        assert await ask(other, "43") == (False, "order 43")
+        assert await ask(other, "42") == refused
+        # A valid token for the owner, sent as an argument, changes nothing.
+        assert await ask(other, "42", token=mint(server, sub=reader)) == refused
 
 
 def test_cli_missing_key_source_exits_clearly():
