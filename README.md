@@ -11,6 +11,14 @@ A Python library that checks an AI agent's tool call before it runs: who is aski
 
 <sub>A real reply, from the demo below.</sub>
 
+## Each caller gets their own rows
+
+Two callers can send the same query and get different rows. Over HTTP, the database server takes the user id from the verified token, not from the model, and gives it to Postgres with each query. Postgres then applies [a row policy that you write](examples/row_level_security.sql).
+
+- **Tested in CI on Postgres 16** ([tests](tests/test_database_http.py)): two callers on one table got only their own rows, also over one shared connection, in calls at the same time, and when one asked for the other's rows by name. A token that names no user got none.
+- **Tried with three Claude models** ([log](evals/live_model/README.md)): ordinary questions on synthetic data, **24 of 24 right**, and no reply held another caller's data. Without policies, both models tested were sent some.
+- **Your part:** a policy on each table, and a database role that is not a superuser or `BYPASSRLS`. A table without a policy shows every caller all rows the role can read. Unless you also revoke `set_config()`, only the SQL check stops a query from changing the id.
+
 ## Try it
 
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.11.5+. No API key and no database: the demo uses an in-memory SQLite table.
@@ -45,7 +53,7 @@ isError: Error executing tool run_sql: Query refused: only one read-only stateme
 
 Postgres would run the first refused statement; SQLite cannot. SQLite would run the second: with the check turned off, [a test](tests/test_readme_output.py) loses all three rows.
 
-Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, needs no network, database or key. It ends with no failures and skips the tests that need Postgres or Redis; CI runs those and fails if one is skipped.
+Starting from an empty folder and an empty uv cache, that took [33.0 seconds](docs/assets/cold-run-2026-12-23.txt) on an Apple M4. The full suite, `uv run pytest -q`, needs no network, database or key. It skips the Postgres and Redis tests, which [CI runs](docs/EVIDENCE.md).
 
 Install from this checkout. The package on PyPI is an old preview without this code.
 
@@ -110,8 +118,8 @@ This example passes the token as an argument, so the model can see it. Use that 
 | Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the database server over HTTP and the gateway send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29, JSON 2026-12-30 |
 | SQL statements refused or allowed as they should be | **167 of 167 refused** (165 by a rule, 2 only because sqlglot cannot parse them), **35 of 35 allowed** | 2026-12-30, split 2027-01-01 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
-| Behavior checks | **29/29** | 2026-12-23 |
-| Smoke checks | **10/10** | 2027-01-01 |
+| Behavior checks, with stub providers and no model | **29/29** | 2026-12-23 |
+| Smoke checks, with stub providers and no model | **10/10** | 2027-01-01 |
 
 Each refused SQL statement states its reason, and the test fails if another rule refuses it. Of the 5 known gaps in the token and scope check, four are text attacks it cannot see and one is a wrong label; [a test](tests/gates/test_gate_safety.py) pins each. Another **16 cases** send a valid token, so they pass whatever their text says and are not counted.
 
@@ -119,21 +127,14 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 
 ## Limits
 
-- **The SQL check is one layer.** Also connect with a read-only Postgres role. The role is what holds if a query gets past the check.
-- **Callers share one database role.** A caller sees every row that role can read, except in tables where you add a [row-level-security policy](examples/row_level_security.sql). Over HTTP the server gives each query the caller's user id for that policy.
+- **The SQL check is one layer.** The grants of a read-only Postgres role are what hold if a query gets past it.
+- **Callers share one database role.** Only [row policies](#each-caller-gets-their-own-rows) keep their rows apart, and only over HTTP.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
 - **Nothing here measures a model under attack.** The live-model check asks ordinary questions, so there is no attack success rate.
 - **Rate limits are per process** unless your code passes a Redis-backed limiter. In `mcp-toolkit-db` the call limit works over HTTP only: stdio has none.
 - **`mcp-toolkit-db` does not turn questions into SQL.** It has `run_sql` and `list_tables`. The two question tools exist only from Python code, when you pass an `llm` to `create_server`.
 
-[All decisions, failures and limits](docs/LIMITS.md).
-
-## For a closer look
-
-1. [ADR-0008](docs/adr/ADR-0008-transport-auth.md): why a hosted server checks the token at the transport and not in the tool call.
-2. [`sql_safety.py`](mcp_toolkit/servers/database_query/sql_safety.py): the SQL check.
-3. [`KNOWN_GAPS`](tests/gates/test_gate_safety.py): the attack cases it does not handle, each pinned by a test.
-4. [Plain SDK or this?](docs/COMPARISON.md): the same SQL through both, with the cases where the plain SDK is just as good.
+[All decisions, failures and limits](docs/LIMITS.md). [Plain SDK or this?](docs/COMPARISON.md) has the cases where the plain SDK is just as good.
 
 ## Also included
 
