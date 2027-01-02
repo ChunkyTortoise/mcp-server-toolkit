@@ -18,7 +18,8 @@ ORDERS = {("agent-1", "42"): "shipped", ("agent-2", "43"): "packed"}  # (owner, 
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
 async def get_order(order_id: str, token: str = "") -> str:
-    caller = await auth.authenticate(token)  # the same token the decorator just checked
+    # Not for HTTP: there the decorator checks the header's token and ignores this argument.
+    caller = await auth.authenticate(token)
     status = ORDERS.get((caller.metadata["payload"].get("sub"), order_id))
     if status is None:
         raise ToolError("Not found: no such order for this caller")

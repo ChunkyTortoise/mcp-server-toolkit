@@ -160,7 +160,7 @@ def test_sqlglot_logs_outside_validation_still_reach_handlers(caplog):
 
 
 def test_function_not_on_denylist_passes_the_validator():
-    """The list is fixed: the database role's grants must stop everything else."""
+    """The list is fixed: only a revoked EXECUTE stops the database role from running others."""
     assert sql_safety._DENIED_FUNCTIONS.isdisjoint({"leak"})
     validate_read_only("SELECT leak()")
 

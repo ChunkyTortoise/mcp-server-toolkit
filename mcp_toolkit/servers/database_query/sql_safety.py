@@ -25,11 +25,11 @@ why each refused one must be refused.
 
 This is defense in depth, not a security boundary. The function list is a fixed
 denylist: a function that is not on it passes the validator, and so does a view of your
-own, or of an extension, that shows other callers' SQL. The grants of the
-database role are what stop such a function, so also connect with a read-only role
-(default_transaction_read_only = on, SELECT-only grants, REVOKE EXECUTE ... FROM
-PUBLIC on functions the role must not call, track_activities = off). The Postgres integration tests in CI
-exercise both layers.
+own, or of an extension, that shows other callers' SQL. SELECT-only grants do not stop
+such a function, because Postgres lets every role run a new one. So also connect with a
+read-only role (default_transaction_read_only = on, SELECT-only grants,
+track_activities = off) and REVOKE EXECUTE ... FROM PUBLIC on functions it must not call.
+The Postgres integration tests in CI exercise both layers.
 
 Requires the ``database`` extra.
 """
@@ -74,7 +74,7 @@ _DENIED_NODE_TYPES = _WRITE_STATEMENT_TYPES | {"Into", "Copy", "Command", "Set"}
 
 # Functions with side effects or file, large-object or network access that a SELECT
 # can call. Audited against pg_proc (schema pg_catalog) on Postgres 16, 17 and 18, plus
-# the dblink and adminpack extensions. Fixed list: the role's grants cover the rest.
+# the dblink and adminpack extensions. Fixed list: for the rest, revoke EXECUTE.
 _DENIED_FUNCTIONS = {
     # backend and server control
     "pg_terminate_backend",
@@ -453,7 +453,7 @@ def validate_read_only(sql: str, dialect: str = "postgres") -> None:
     """Raise ValueError if the rules in the module docstring refuse a statement in sql.
 
     A return does not prove that sql only reads: a function that is not in _DENIED_FUNCTIONS
-    passes, and the grants of the database role must stop it.
+    passes, and the database role can run it unless EXECUTE on it is revoked.
     """
     _validate_statements(sql, dialect, explained=False)
 

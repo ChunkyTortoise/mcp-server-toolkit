@@ -2,7 +2,8 @@
 
 Runs on an in-memory SQLite table, so it needs no database. With Postgres, pass
 PostgresClient(dsn=..., read_only=True) instead, and connect as a role that can only
-read: the SQL check is one layer, and the role is what holds if a query gets past it.
+read, without EXECUTE on functions it must not call (Postgres lets every role run a new
+function). The SQL check is one layer, and that role is what holds if a query gets past it.
 
 With ``--serve`` it runs as a stdio server, so any MCP client can call the tools.
 """

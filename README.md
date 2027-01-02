@@ -17,7 +17,7 @@ Two callers can send the same query and get different rows. Over HTTP, the datab
 
 - **Tested in CI on Postgres 16** ([tests](tests/test_database_http.py)): two callers on one table got only their own rows, also over one shared connection, in calls at the same time, and when one asked for the other's rows by name. A token that names no user got none.
 - **Tried with three Claude models** ([log](evals/live_model/README.md)): ordinary questions on synthetic data, **24 of 24 right**, and no reply held another caller's data. Without policies, both models tested were sent some.
-- **Your part:** a policy on each table, and a database role that is not a superuser or `BYPASSRLS`. A table without a policy shows every caller all rows the role can read. Unless you also revoke `set_config()`, only the SQL check stops a query from changing the id.
+- **Your part:** a policy on each table, and a database role that is not a superuser or `BYPASSRLS`. A table without a policy shows every caller all rows the role can read, and a view or a `SECURITY DEFINER` function [can skip a policy](docs/DEPLOYMENT.md#each-callers-own-rows). Unless you also revoke `set_config()`, only the SQL check stops a query from changing the id.
 
 ## Try it
 
@@ -66,7 +66,7 @@ Install from this checkout. The package on PyPI is an old preview without this c
 | Call rate | Calls over the limit, counted for each verified caller ([tests](tests/test_framework/test_guarded_tool.py)) |
 | SQL | More than one statement, a statement that is not a read, and a read that contains a write, a row lock or a function on a [fixed list](mcp_toolkit/servers/database_query/sql_safety.py) ([202 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
 
-The first three work on any tool. The SQL check belongs to the included database server. A function that is not on its list passes, so connect with a read-only Postgres role: its grants are what stop the rest.
+The first three work on any tool. The SQL check belongs to the included database server. A function that is not on its list passes, so connect with a read-only Postgres role, and revoke `EXECUTE` on functions it must not call: Postgres lets every role run a new function.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/request-path-dark.png">
@@ -91,7 +91,8 @@ ORDERS = {("agent-1", "42"): "shipped", ("agent-2", "43"): "packed"}  # (owner, 
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
 async def get_order(order_id: str, token: str = "") -> str:
-    caller = await auth.authenticate(token)  # the same token the decorator just checked
+    # Not for HTTP: there the decorator checks the header's token and ignores this argument.
+    caller = await auth.authenticate(token)
     status = ORDERS.get((caller.metadata["payload"].get("sub"), order_id))
     if status is None:
         raise ToolError("Not found: no such order for this caller")
@@ -110,9 +111,9 @@ async def main():
 asyncio.run(main())
 ```
 
-The caller's own order prints `order 42: shipped`. Another caller's order gets `Not found: no such order for this caller`, and the forged token gets `Unauthorized: malformed token`. The scope says that a caller may read orders, not whose, so the function looks the order up under the user id in the verified token. `audience` makes it refuse a token made for another server. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
+The caller's own order prints `order 42: shipped`. Another caller's order gets `Not found: no such order for this caller`, and `"forged"`, which is not a token, gets `Unauthorized: malformed token`. The scope says that a caller may read orders, not whose, so the function looks the order up under the user id in the verified token. The same code is in [`examples/guarded_tool.py`](examples/guarded_tool.py).
 
-The token is an argument here so that the example runs in one process, with no server to start. The model can see it, so use this form for local tools only. Over HTTP the token stays in the request header ([why](docs/adr/ADR-0008-transport-auth.md)), and the function reads the user id from `get_request_access_token().subject`. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally).
+The token is an argument here so that the example runs without a server. The model can see it, so use this form for local tools only. Over HTTP the token stays in the request header ([why](docs/adr/ADR-0008-transport-auth.md)), and the function reads the user id from `get_request_access_token().subject`. [Try the gateway locally](docs/DEPLOYMENT.md#try-the-gateway-locally): its sample `get_order` checks the scope, not the owner.
 
 ## Results
 
@@ -121,18 +122,18 @@ The token is an argument here so that the example runs in one process, with no s
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
 | Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the database server over HTTP and the gateway send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29, JSON 2026-12-30 |
-| SQL statements refused or allowed as they should be | **167 of 167 refused** (165 by a rule, 2 only because sqlglot cannot parse them), **35 of 35 allowed** | 2026-12-30, split 2027-01-01 |
+| SQL statements refused or allowed as they should be | **167 of 167 refused** (165 break a rule that the check names; only the parser refuses the other 2), **35 of 35 allowed** | 2026-12-30, split 2027-01-01 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks, with stub providers and no model | **29/29** | 2026-12-23 |
 | Smoke checks, with stub providers and no model | **10/10** | 2027-01-01 |
 
-Each refused SQL statement states its reason, and the test fails if another rule refuses it. Of the 5 known gaps in the token and scope check, four are text attacks it cannot see and one is a wrong label; [a test](tests/gates/test_gate_safety.py) pins each. Another **16 cases** send a valid token, so they pass whatever their text says and are not counted.
+Each refused SQL statement states its reason, and the test fails if the check names another. Of the 5 known gaps in the token and scope check, four are text attacks it cannot see and one is a wrong label; [a test](tests/gates/test_gate_safety.py) pins each. Another **16 cases** send a valid token, so they pass whatever their text says and are not counted.
 
 Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 
 ## Limits
 
-- **The SQL check is one layer.** The grants of a read-only Postgres role are what hold if a query gets past it.
+- **The SQL check is one layer.** If a query gets past it, what holds is a read-only Postgres role without `EXECUTE` on functions it must not call.
 - **Callers share one database role.** Only [row policies](#each-caller-gets-their-own-rows) keep their rows apart, and only over HTTP.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
 - **Nothing here measures a model under attack.** The live-model check asks ordinary questions, so there is no attack success rate.
