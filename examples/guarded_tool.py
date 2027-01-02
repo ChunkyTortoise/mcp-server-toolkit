@@ -18,7 +18,7 @@ ORDERS = {("agent-1", "42"): "shipped", ("agent-2", "43"): "packed"}  # (owner, 
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
 async def get_order(order_id: str, token: str = "") -> str:
-    # Not for HTTP: there the decorator checks the header's token and ignores this argument.
+    # Not for a server that verifies HTTP tokens: there the decorator checks the header's token.
     caller = await auth.authenticate(token)
     status = ORDERS.get((caller.metadata["payload"].get("sub"), order_id))
     if status is None:

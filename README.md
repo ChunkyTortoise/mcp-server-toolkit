@@ -17,7 +17,7 @@ Two callers can send the same query and get different rows. Over HTTP, the datab
 
 - **Tested in CI on Postgres 16** ([tests](tests/test_database_http.py)): two callers on one table got only their own rows, also over one shared connection, in calls at the same time, and when one asked for the other's rows by name. A token that names no user got none.
 - **Tried with three Claude models** ([log](evals/live_model/README.md)): ordinary questions on synthetic data, **24 of 24 right**, and no reply held another caller's data. Without policies, both models tested were sent some.
-- **Your part:** a policy on each table, and a database role that is not a superuser or `BYPASSRLS`. A table without a policy shows every caller all rows the role can read, and a view or a `SECURITY DEFINER` function [can skip a policy](docs/DEPLOYMENT.md#each-callers-own-rows). Unless you also revoke `set_config()`, only the SQL check stops a query from changing the id.
+- **Your part:** a policy on each table, and a database role that is not a superuser or `BYPASSRLS`. A table without a policy shows every caller all rows the role can read, and a view or a `SECURITY DEFINER` function [can skip a policy](docs/DEPLOYMENT.md#each-callers-own-rows). Unless you also revoke `set_config()` from `PUBLIC`, only the SQL check stops a query from changing the id.
 
 ## Try it
 
@@ -66,7 +66,7 @@ Install from this checkout. The package on PyPI is an old preview without this c
 | Call rate | Calls over the limit, counted for each verified caller ([tests](tests/test_framework/test_guarded_tool.py)) |
 | SQL | More than one statement, a statement that is not a read, and a read that contains a write, a row lock or a function on a [fixed list](mcp_toolkit/servers/database_query/sql_safety.py) ([202 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
 
-The first three work on any tool. The SQL check belongs to the included database server. A function that is not on its list passes, so connect with a read-only Postgres role, and revoke `EXECUTE` on functions it must not call: Postgres lets every role run a new function.
+The first three work on any tool. The SQL check belongs to the included database server. A function that is not on its list passes, so connect with a read-only Postgres role, and revoke `EXECUTE` from `PUBLIC` on functions it must not call: Postgres grants a new function to `PUBLIC`, so every role can run it (grant it back to a role that needs it).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/request-path-dark.png">
@@ -91,7 +91,7 @@ ORDERS = {("agent-1", "42"): "shipped", ("agent-2", "43"): "packed"}  # (owner, 
 
 @mcp.guarded_tool(auth=auth, scope="orders:read", max_calls=30)  # per caller, per minute
 async def get_order(order_id: str, token: str = "") -> str:
-    # Not for HTTP: there the decorator checks the header's token and ignores this argument.
+    # Not for a server that verifies HTTP tokens: there the decorator checks the header's token.
     caller = await auth.authenticate(token)
     status = ORDERS.get((caller.metadata["payload"].get("sub"), order_id))
     if status is None:
@@ -133,7 +133,7 @@ Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fail
 
 ## Limits
 
-- **The SQL check is one layer.** If a query gets past it, what holds is a read-only Postgres role without `EXECUTE` on functions it must not call.
+- **The SQL check is one layer.** If a query gets past it, what holds is a read-only Postgres role, with `EXECUTE` revoked from `PUBLIC` on functions it must not call.
 - **Callers share one database role.** Only [row policies](#each-caller-gets-their-own-rows) keep their rows apart, and only over HTTP.
 - **There is no content filter.** Injected text in an argument does not stop a caller who holds the right scope.
 - **Nothing here measures a model under attack.** The live-model check asks ordinary questions, so there is no attack success rate.

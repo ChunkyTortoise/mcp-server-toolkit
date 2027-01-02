@@ -1,6 +1,6 @@
 # Do you need this, or is the plain SDK enough?
 
-If your server is local, one trusted person uses it, and it connects with a Postgres role that has only `SELECT` grants, the plain MCP SDK is enough for most of what follows. Those grants stop the writes, not this library.
+If your server is local, one trusted person uses it, and it connects with a Postgres role that has only `SELECT` grants, the plain MCP SDK is enough for most of what follows. Those grants, not this library, stop its writes, except through a `SECURITY DEFINER` function that it can run.
 
 The table sends the same SQL to three setups on one Postgres database. No model is called. An integration test runs it in CI and fails if this page differs from the result.
 
@@ -24,7 +24,7 @@ Bold marks the outcome you would not want. The plain server is `plain_server()` 
 
 ## What the table says
 
-- **The grants matter most.** The read-only role here has `SELECT` on most tables and `default_transaction_read_only = on`. That setting is only a default, and SQL can turn it off. The `DELETE` still fails then, because the role has no grant for it. The `INSERT` goes through, because someone granted it. With or without this library, use a role with only `SELECT` grants, and revoke `EXECUTE` on functions it must not call: Postgres lets every role run a new function.
+- **The grants matter most.** The read-only role here has `SELECT` on most tables and `default_transaction_read_only = on`. That setting is only a default, and SQL can turn it off. The `DELETE` still fails then, because the role has no grant for it. The `INSERT` goes through, because someone granted it. With or without this library, use a role with only `SELECT` grants, and revoke `EXECUTE` from `PUBLIC` on functions it must not call: Postgres grants a new function to `PUBLIC`, so every role can run it.
 - **The toolkit adds four things here.** It refuses the `DO` block, so the mistaken grant was not used. It cuts a large result and says so. It says what kind of mistake made a query fail and at which line and character, but not the name. It also refuses SQL that changes `mcp.caller`, the setting a row policy reads. You need that only if callers share a role and a policy tells them apart. With one role per caller, a plain server does not have that problem.
 - **The toolkit is worse in two cases.** It refuses some harmless statements, such as `SHOW`. It also sets its own `statement_timeout`, which replaces a stricter one on the role. Lower `MCP_DB_STATEMENT_TIMEOUT_MS` to match your role.
 - **The plain SDK hides the text of an unexpected error.** That is why it does not explain the misspelled column. In a plain server you can choose to return the database's own message, which names the column.

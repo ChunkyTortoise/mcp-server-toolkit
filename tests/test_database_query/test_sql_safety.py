@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -160,9 +162,26 @@ def test_sqlglot_logs_outside_validation_still_reach_handlers(caplog):
 
 
 def test_function_not_on_denylist_passes_the_validator():
-    """The list is fixed: only a revoked EXECUTE stops the database role from running others."""
+    """The list is fixed: only EXECUTE revoked from PUBLIC keeps others from the role."""
     assert sql_safety._DENIED_FUNCTIONS.isdisjoint({"leak"})
     validate_read_only("SELECT leak()")
+
+
+def test_every_page_that_says_to_revoke_execute_names_public():
+    """A revoke from the role alone reports success and changes nothing: PUBLIC holds the right."""
+    root = Path(__file__).resolve().parents[2]
+    files = [root / "README.md"]
+    for folder, kind in [("docs", "*.md"), ("examples", "*"), ("mcp_toolkit", "*.py")]:
+        files += [f for f in (root / folder).rglob(kind) if f.suffix in {".md", ".py", ".sql"}]
+    advice = []
+    for file in files:
+        text = re.sub(r"\s+(#|--)?\s*", " ", file.read_text(encoding="utf-8"))
+        # A full stop ends a sentence; the dots of "REVOKE EXECUTE ... FROM" do not.
+        for sentence in re.split(r"(?<!\.)\.\s", text):
+            if re.search(r"\bEXECUTE\b", sentence) and re.search("revok|function", sentence, re.I):
+                advice.append((str(file.relative_to(root)), sentence[-300:], "PUBLIC" in sentence))
+    assert "README.md" in {file for file, _, _ in advice}
+    assert not [(file, sentence) for file, sentence, named in advice if not named]
 
 
 # ---------------------------------------------------------------------------
