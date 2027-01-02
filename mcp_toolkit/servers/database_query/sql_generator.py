@@ -54,7 +54,7 @@ class SQLGenerator:
         return sql
 
     def validate(self, sql: str) -> tuple[bool, str]:
-        """Validate SQL with the check ``run_sql`` uses: exactly one plain read.
+        """Validate SQL with the check ``run_sql`` uses: one statement, by the sql_safety rules.
 
         Returns (is_valid, error_or_sql). On success the second item is the exact string
         that was checked: no transpile round trip, which would rewrite pgvector ``<=>``.

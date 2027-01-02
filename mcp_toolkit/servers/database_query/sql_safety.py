@@ -20,7 +20,8 @@ The views and functions that show the SQL text of other queries (_SESSION_SQL_NA
 rejected on the tokens too, wherever the name stands. That includes a CTE, a column or an
 alias that only shares the name: this check does not resolve names, so it refuses them all.
 
-tests/adversarial/sql_corpus.jsonl holds the statements this check is tested against.
+tests/adversarial/sql_corpus.jsonl holds the statements this check is tested against, and
+why each refused one must be refused.
 
 This is defense in depth, not a security boundary. The function list is a fixed
 denylist: a function that is not on it passes the validator, and so does a view of your
@@ -449,7 +450,11 @@ def _validate_explain(rest: str, dialect: str) -> None:
 
 
 def validate_read_only(sql: str, dialect: str = "postgres") -> None:
-    """Raise ValueError unless every statement in sql is a plain read."""
+    """Raise ValueError if the rules in the module docstring refuse a statement in sql.
+
+    A return does not prove that sql only reads: a function that is not in _DENIED_FUNCTIONS
+    passes, and the grants of the database role must stop it.
+    """
     _validate_statements(sql, dialect, explained=False)
 
 
@@ -485,7 +490,7 @@ def _validate_statements(sql: str, dialect: str, explained: bool) -> None:
 
 
 def validate_single_read(sql: str, dialect: str = "postgres") -> None:
-    """Raise ValueError unless sql is exactly one plain read statement."""
+    """Raise ValueError unless sql is one statement that validate_read_only accepts."""
     statements = _parse(sql, dialect)
     if len(statements) > 1:
         _reject("more than one statement")

@@ -43,7 +43,7 @@ STEPS = (
     ("Is the token valid?", "signature, expiry, audience", "No: Unauthorized"),
     ("Does it carry the scope?", "for example db:read", "No: Forbidden"),
     ("Is the caller under the limit?", "60 calls a minute by default", "No: Rate limited"),
-    ("Is the SQL one plain read?", "sqlglot parses the statement", "No: Query refused"),
+    ("Is the SQL a read statement?", "and calls no listed function", "No: Query refused"),
     ("Postgres runs it", "READ ONLY, with a row cap", ""),
 )
 

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ChunkyTortoise/mcp-server-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/ChunkyTortoise/mcp-server-toolkit/actions/workflows/ci.yml)
 
-A Python library that checks an AI agent's tool call before it runs: who is asking, what they may do, and whether the SQL only reads. It is for teams connecting agents to real data over [MCP](https://modelcontextprotocol.io).
+A Python library that checks an AI agent's tool call before it runs: who is asking and what they may do. Its database server also refuses SQL that is not a read statement, and tells Postgres who is asking, so your row policy decides which rows each caller gets. It is for teams connecting agents to real data over [MCP](https://modelcontextprotocol.io).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png">
@@ -56,9 +56,9 @@ Install from this checkout. The package on PyPI is an old preview without this c
 | Token | Missing, forged or expired tokens, and tokens for another server ([HTTP tests](tests/test_gateway/test_transport_auth.py), [auth tests](tests/gates/test_gate_security.py)) |
 | Scope | A valid token without the permission this tool needs ([tests](tests/test_framework/test_guarded_tool.py)) |
 | Call rate | Calls over the limit, counted for each verified caller ([tests](tests/test_framework/test_guarded_tool.py)) |
-| SQL | Anything but one plain read, including a write inside a CTE ([202 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
+| SQL | More than one statement, a statement that is not a read, and a read that contains a write, a row lock or a function on a [fixed list](mcp_toolkit/servers/database_query/sql_safety.py) ([202 statements](tests/adversarial/sql_corpus.jsonl), [tests](tests/test_database_query/test_sql_safety.py)) |
 
-The first three work on any tool. The SQL check belongs to the included database server.
+The first three work on any tool. The SQL check belongs to the included database server. A function that is not on its list passes, so connect with a read-only Postgres role: its grants are what stop the rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/request-path-dark.png">

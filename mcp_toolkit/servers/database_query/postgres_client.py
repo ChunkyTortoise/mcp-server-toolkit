@@ -384,9 +384,9 @@ class PostgresClient:
             self._pending.pop(request, None)
 
     async def fetch_bounded(self, sql: str, max_rows: int) -> tuple[list[dict[str, Any]], bool]:
-        """Run one read-only statement and return at most ``max_rows`` rows.
+        """Run one checked statement and return at most ``max_rows`` rows.
 
-        Always validated as a single plain read, whatever ``read_only`` says. The
+        Always checked by ``validate_single_read`` first, whatever ``read_only`` says. The
         rows come one at a time from a server-side cursor inside a READ ONLY
         transaction, and reading stops after ``max_rows`` rows or once the rows read pass
         ``max_result_bytes``, so a large result is never fetched in full. The second item
