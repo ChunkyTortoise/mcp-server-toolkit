@@ -1,6 +1,6 @@
 # Do you need this, or is the plain SDK enough?
 
-If your server is local, one trusted person uses it, and it connects with a Postgres role that has only `SELECT` grants, the plain MCP SDK is enough for most of what follows. Those grants, not this library, stop its writes, except through a `SECURITY DEFINER` function that it can run.
+If your server is local, one trusted person uses it, and it connects with a Postgres role that has only `SELECT` grants, the plain MCP SDK is enough for most of what follows. Those grants, not this library, stop its writes to your tables, except through a `SECURITY DEFINER` function that it can run.
 
 The table sends the same SQL to three setups on one Postgres database. No model is called. An integration test runs it in CI and fails if this page differs from the result.
 
