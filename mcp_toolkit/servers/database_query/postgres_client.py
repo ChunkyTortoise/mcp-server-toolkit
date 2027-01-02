@@ -102,7 +102,7 @@ def _set_caller_sql() -> str:
     like a user, so it gets the empty value and a policy shows it no rows. SET takes no
     bound parameter, hence the quoting: an E'' string reads the same whatever
     ``standard_conforming_strings`` says. ``set_config()`` would take a parameter, but then
-    a database could not revoke that function from the role.
+    a database could not revoke that function from PUBLIC.
     """
     access = get_request_access_token()
     subject = (access.subject or "") if access else ""
