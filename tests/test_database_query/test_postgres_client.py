@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
@@ -134,11 +136,16 @@ class _FakeTransaction:
         self.conn = conn
         conn.transactions.append(readonly)
 
-    async def __aenter__(self):
+    async def start(self):
         self.conn.events.append("begin")
 
-    async def __aexit__(self, *exc):
+    async def commit(self):
         self.conn.events.append("end")
+        self.conn.ending.append("commit")
+
+    async def rollback(self):
+        self.conn.events.append("end")
+        self.conn.ending.append("rollback")
 
 
 class _FakeConn:
@@ -146,6 +153,7 @@ class _FakeConn:
         self.cursor_obj = _FakeCursor(rows)
         self.transactions = []
         self.events = []
+        self.ending = []
         self.cursor_sql = []
         self.executed = []
 
@@ -170,17 +178,15 @@ class _FakePool:
     def __init__(self, conn):
         self.conn = conn
 
-    def acquire(self):
-        pool = self
+    def get_max_size(self):
+        return 5
 
-        class _Acquire:
-            async def __aenter__(self):
-                return pool.conn
+    async def acquire(self):
+        return self.conn
 
-            async def __aexit__(self, *exc):
-                return None
-
-        return _Acquire()
+    async def release(self, conn, *, timeout):
+        assert conn is self.conn and timeout > 0
+        conn.ending.append("release")
 
 
 @pytest.mark.asyncio
@@ -193,6 +199,7 @@ async def test_fetch_bounded_reads_at_most_max_rows_plus_one(available, expect_t
     assert conn.cursor_obj.read == min(available, 5)
     assert conn.transactions == [True]
     assert conn.events == ["begin", "end"]
+    assert conn.ending == ["commit", "release"]
     assert conn.executed == ["SET LOCAL statement_timeout = 5000"]
     assert len(rows) == min(available, 4)
     assert truncated is expect_truncated
@@ -331,11 +338,177 @@ async def test_fetch_bounded_shows_an_open_path_in_brackets_and_keeps_other_valu
     assert type(rows[0]["at"]) is asyncpg.Point
 
 
-@pytest.mark.parametrize("name", ["statement_timeout_ms", "max_result_bytes"])
+def test_new_client_settings_come_last_so_positional_callers_keep_working():
+    import dataclasses
+
+    names = [field.name for field in dataclasses.fields(PostgresClient) if field.init]
+    assert names[-2:] == ["acquire_timeout_ms", "max_queries_per_caller"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "statement_timeout_ms",
+        "max_result_bytes",
+        "max_pool_size",
+        "acquire_timeout_ms",
+        "max_queries_per_caller",
+    ],
+)
 @pytest.mark.parametrize("value", [0, -1, True, 1.5])
 def test_client_limits_must_be_positive_integers(name, value):
     with pytest.raises(ValueError, match=name):
         PostgresClient(**{name: value})
+
+
+class _HeldCursor:
+    """A query that runs until the test sets ``done``, and counts itself while it runs."""
+
+    def __init__(self, pool):
+        self.pool = pool
+
+    async def fetchrow(self):
+        self.pool.running += 1
+        self.pool.most = max(self.pool.most, self.pool.running)
+        try:
+            await self.pool.done.wait()
+        finally:
+            self.pool.running -= 1
+        return None
+
+
+class _HeldPool:
+    """Gives every query its own connection, so only the cap per caller can hold one back."""
+
+    def __init__(self, size):
+        self.size = size
+        self.running = self.most = 0
+        self.done = asyncio.Event()
+
+    def get_max_size(self):
+        return self.size
+
+    async def acquire(self):
+        conn = _FakeConn([])
+        conn.cursor_obj = _HeldCursor(self)
+        return conn
+
+    async def release(self, conn, *, timeout):
+        pass
+
+
+async def _start(client, count, subject=None):
+    """``count`` queries at once as one caller, or as nobody, each given time to start."""
+
+    def start():
+        return [asyncio.create_task(client.fetch_bounded("SELECT 1", 1)) for _ in range(count)]
+
+    if subject is None:
+        tasks = start()
+    else:
+        with _as_caller(subject):
+            tasks = start()
+    for _ in range(10):
+        await asyncio.sleep(0)
+    return tasks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "pool_size, setting, allowed",
+    [(5, 2, 2), (5, 4, 4), (5, 5, 4), (5, 99, 4), (3, 2, 2), (2, 2, 1), (1, 2, 1)],
+)
+async def test_one_caller_never_gets_the_whole_pool(pool_size, setting, allowed):
+    """A pool of one is the exception: its only connection has to serve everybody."""
+    pool = _HeldPool(pool_size)
+    client = PostgresClient(pool=pool, max_queries_per_caller=setting)
+    queries = await _start(client, 10, "busy")
+    assert pool.running == allowed
+    queries += await _start(client, 1, "other")
+    assert pool.running == allowed + 1
+    pool.done.set()
+    assert await asyncio.gather(*queries) == [([], False)] * 11
+    assert pool.most == allowed + 1
+    assert len(client._caller_slots) == 0, "a caller with nothing running is still remembered"
+
+
+@pytest.mark.asyncio
+async def test_without_a_verified_caller_there_is_no_cap():
+    pool = _HeldPool(5)
+    queries = await _start(PostgresClient(pool=pool, max_queries_per_caller=1), 5)
+    assert pool.running == 5
+    pool.done.set()
+    assert await asyncio.gather(*queries) == [([], False)] * 5
+
+
+@pytest.mark.asyncio
+async def test_a_caller_over_the_cap_waits_only_the_acquire_timeout():
+    from mcp_toolkit.servers.database_query.postgres_client import CallerBusyError
+
+    pool = _HeldPool(5)
+    client = PostgresClient(pool=pool, max_queries_per_caller=1, acquire_timeout_ms=50)
+    [running, refused] = await _start(client, 2, "busy@example.test")
+    with pytest.raises(CallerBusyError) as caught:
+        await asyncio.wait_for(refused, timeout=5)
+    assert "busy" not in str(caught.value)
+    assert pool.running == 1
+    pool.done.set()
+    assert await running == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_the_wait_for_a_connection_ends_at_the_time_limit_at_the_latest():
+    from mcp_toolkit.servers.database_query.postgres_client import DatabaseBusyError
+
+    class _Pool(_FakePool):
+        async def acquire(self):
+            await asyncio.Event().wait()
+
+    client = PostgresClient(
+        pool=_Pool(_FakeConn([])), statement_timeout_ms=50, acquire_timeout_ms=60_000
+    )
+    with pytest.raises(DatabaseBusyError):
+        await asyncio.wait_for(client.fetch_bounded("SELECT 1", 1), timeout=5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [TimeoutError, OSError])
+async def test_an_error_from_the_driver_is_not_taken_for_a_limit(error):
+    """asyncpg raises TimeoutError too, for example when a connection cannot be made."""
+
+    class _Pool(_FakePool):
+        async def acquire(self):
+            raise error("from the driver")
+
+    with pytest.raises(error, match="from the driver"):
+        await PostgresClient(pool=_Pool(_FakeConn([]))).fetch_bounded("SELECT 1", 1)
+
+    conn = _FakeConn([])
+
+    async def fetchrow():
+        raise error("from the driver")
+
+    conn.cursor_obj.fetchrow = fetchrow
+    with pytest.raises(error, match="from the driver"):
+        await PostgresClient(pool=_FakePool(conn)).fetch_bounded("SELECT 1", 1)
+    assert conn.ending == ["rollback", "release"]
+
+
+@pytest.mark.asyncio
+async def test_rows_already_read_survive_a_failed_commit(caplog):
+    """The connection is closed, because nobody knows what state it is in."""
+
+    class _Transaction(_FakeTransaction):
+        async def commit(self):
+            raise OSError("host=db.internal user=reader")
+
+    conn = _FakeConn([{"id": 1}])
+    conn.transaction = lambda readonly=False: _Transaction(conn, readonly)
+    conn.terminate = lambda: conn.ending.append("terminate")
+    rows = await PostgresClient(pool=_FakePool(conn)).fetch_bounded("SELECT 1", max_rows=5)
+    assert rows == ([{"id": 1}], False)
+    assert conn.ending == ["terminate", "release"]
+    assert "OSError" in caplog.text and "db.internal" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -416,8 +589,6 @@ async def test_failed_open_does_not_count_a_user(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_concurrent_open_creates_one_pool(monkeypatch):
-    import asyncio
-
     import asyncpg
 
     created = []
@@ -596,6 +767,222 @@ async def test_integration_client_statement_timeout_without_a_role_timeout(admin
     assert time.monotonic() - started < 5
     async with admin_pool.acquire() as conn:
         assert await conn.fetchval("SHOW statement_timeout") == "0"  # SET LOCAL only
+
+
+# Postgres starts its statement clock again for each row a cursor fetches, so no single
+# fetch here comes near a limit of a second.
+SLOW_ROWS_SQL = "SELECT slow_row(g) AS n FROM generate_series(1, 100) g"
+
+
+@pytestmark_integration
+async def test_integration_time_limit_covers_all_rows_together(admin_pool):
+    import asyncpg
+
+    client = PostgresClient(pool=admin_pool, statement_timeout_ms=500)
+    started = time.monotonic()
+    with pytest.raises(asyncpg.QueryCanceledError):
+        await client.fetch_bounded(SLOW_ROWS_SQL, max_rows=20)
+    assert time.monotonic() - started < 1.5
+
+
+@pytestmark_integration
+async def test_integration_one_callers_slow_queries_leave_room_for_another():
+    client = PostgresClient(dsn=DATABASE_URL)
+    await client.open()
+    try:
+        with _as_caller("busy"):
+            slow = [
+                asyncio.create_task(client.fetch_bounded(SLOW_ROWS_SQL, max_rows=20))
+                for _ in range(client.max_pool_size * 2)
+            ]
+        await asyncio.sleep(0.3)
+        started = time.monotonic()
+        with _as_caller("quick"):
+            rows, _ = await client.fetch_bounded("SELECT 1 AS one", max_rows=1)
+        waited = time.monotonic() - started
+        await asyncio.gather(*slow, return_exceptions=True)
+    finally:
+        await client.close()
+    assert rows == [{"one": 1}]
+    assert waited < 1
+
+
+@pytestmark_integration
+async def test_integration_exhausted_pool_is_a_clear_error(reader_pool):
+    client = PostgresClient(pool=reader_pool)
+    async with reader_pool.acquire(), reader_pool.acquire():
+        with pytest.raises(Exception) as caught:
+            await asyncio.wait_for(client.fetch_bounded("SELECT 1", max_rows=1), timeout=10)
+    assert type(caught.value).__name__ == "DatabaseBusyError"
+
+
+@asynccontextmanager
+async def _stallable_pool(**options):
+    """A pool behind a local relay, and an event: while it is clear, no byte passes."""
+    import asyncpg
+
+    target = urlsplit(DATABASE_URL)
+    passing = asyncio.Event()
+    passing.set()
+    relays = set()
+
+    async def relay(reader, writer):
+        relays.add(asyncio.current_task())
+        upstream_reader, upstream_writer = await asyncio.open_connection(
+            target.hostname, target.port
+        )
+
+        async def copy(source, sink):
+            while data := await source.read(65536):
+                await passing.wait()
+                sink.write(data)
+            sink.close()
+
+        try:
+            await asyncio.gather(copy(reader, upstream_writer), copy(upstream_reader, writer))
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+            upstream_writer.close()
+
+    server = await asyncio.start_server(relay, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    pool = await asyncpg.create_pool(DATABASE_URL, host="127.0.0.1", port=port, **options)
+    try:
+        yield pool, passing
+    finally:
+        passing.set()
+        pool.terminate()
+        server.close()
+        for task in relays:
+            task.cancel()
+        await asyncio.gather(*relays, return_exceptions=True)
+
+
+@pytestmark_integration
+@pytest.mark.parametrize("silent_after", [0, 0.3], ids=["from the start", "while rows are read"])
+async def test_integration_time_limit_holds_when_postgres_goes_silent(silent_after, caplog):
+    import asyncpg
+
+    async with _stallable_pool(min_size=1, max_size=1) as (pool, passing):
+        client = PostgresClient(pool=pool, statement_timeout_ms=600)
+        assert await client.fetch_bounded("SELECT 1 AS one", 1) == ([{"one": 1}], False)
+        started = time.monotonic()
+        asyncio.get_running_loop().call_later(silent_after, passing.clear)
+        await asyncio.sleep(0)
+        with pytest.raises(asyncpg.QueryCanceledError):
+            await asyncio.wait_for(client.fetch_bounded(SLOW_ROWS_SQL, 50), timeout=10)
+        assert time.monotonic() - started < 3
+        assert "closed a database connection" in caplog.text
+        passing.set()
+        assert await client.fetch_bounded("SELECT 3 AS three", 1) == ([{"three": 3}], False)
+
+
+@pytestmark_integration
+async def test_integration_the_wait_for_a_connection_counts_against_the_time_limit():
+    import asyncpg
+
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=1)
+    try:
+        client = PostgresClient(pool=pool, statement_timeout_ms=1000)
+        started = time.monotonic()
+        async with pool.acquire():
+            query = asyncio.create_task(client.fetch_bounded(SLOW_ROWS_SQL, max_rows=50))
+            await asyncio.sleep(0.8)
+        with pytest.raises(asyncpg.QueryCanceledError):
+            await query
+        assert time.monotonic() - started < 1.6
+    finally:
+        await pool.close()
+
+
+async def _slow_query_ends_by(how, client):
+    """Start a slow query as a caller, and end it after about 0.3 s in the way named."""
+    import anyio
+    import asyncpg
+
+    sql = "SELECT 1 / (slow_row(g) - 3) FROM generate_series(1, 100) g"  # row 3 is an error
+    if how != "error":
+        sql = EXPENSIVE_SQL if "one long row" in how else SLOW_ROWS_SQL
+    with _as_caller("alice@example.test"):
+        if how.startswith("time limit"):
+            with pytest.raises(asyncpg.QueryCanceledError):
+                await client.fetch_bounded(sql, max_rows=50)
+        elif how == "error":
+            with pytest.raises(asyncpg.DivisionByZeroError):
+                await client.fetch_bounded(sql, max_rows=50)
+        elif how.startswith("request cancelled"):  # as the MCP SDK does it
+            with anyio.move_on_after(0.3) as scope:
+                await client.fetch_bounded(sql, max_rows=50)
+            assert scope.cancelled_caught
+        else:
+            query = asyncio.create_task(client.fetch_bounded(sql, max_rows=50))
+            await asyncio.sleep(0.3)
+            query.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await query
+
+
+@pytestmark_integration
+@pytest.mark.parametrize(
+    "how",
+    [
+        "error",
+        "time limit",
+        "time limit, one long row",
+        "request cancelled",
+        "request cancelled, one long row",
+        "task cancelled",
+        "task cancelled, one long row",
+    ],
+)
+async def test_integration_an_ended_query_leaves_nothing_behind(how, caplog):
+    """One connection and one query per caller, so anything that is left over shows."""
+    import asyncpg
+
+    problems = []
+    asyncio.get_running_loop().set_exception_handler(lambda _, context: problems.append(context))
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=1)
+    try:
+        limit = 300 if how.startswith("time limit") else 20_000
+        client = PostgresClient(pool=pool, identify_caller=True, statement_timeout_ms=limit)
+        pid = await pool.fetchval("SELECT pg_backend_pid()")
+        await _slow_query_ends_by(how, client)
+
+        # The connection is back already, and it is the same one, so it was not just closed.
+        # It answers at once, so Postgres has stopped the query too.
+        assert pool.get_idle_size() == 1
+        started = time.monotonic()
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT pg_backend_pid()") == pid
+            assert not conn.is_in_transaction()
+            assert not await conn.fetchval("SELECT current_setting('mcp.caller', true)")
+            assert await conn.fetchval("SHOW statement_timeout") == "1500ms"  # the role's own
+        assert time.monotonic() - started < 1
+
+        # The same caller has their slot back.
+        with _as_caller("alice@example.test"):
+            started = time.monotonic()
+            reply = await client.fetch_bounded("SELECT current_setting('mcp.caller') AS c", 1)
+        assert reply == ([{"c": "alice@example.test"}], False)
+        assert time.monotonic() - started < 1
+        assert len(client._caller_slots) == 0
+    finally:
+        await pool.close()
+    assert problems == []
+    assert "closed a database connection" not in caplog.text
+
+
+@pytestmark_integration
+async def test_integration_client_closes_while_a_query_runs():
+    client = PostgresClient(dsn=DATABASE_URL)
+    await client.open()
+    query = asyncio.create_task(client.fetch_bounded(SLOW_ROWS_SQL, max_rows=5))
+    await asyncio.sleep(0.2)
+    await asyncio.wait_for(client.close(), timeout=5)
+    rows, truncated = await query
+    assert (len(rows), truncated) == (5, True)
 
 
 @pytestmark_integration
@@ -785,8 +1172,6 @@ async def test_integration_not_blocked_same_role_sees_other_sessions_sql(
 ):
     """not blocked by the database: with default role settings and no SQL check,
     pg_stat_activity shows SQL from other sessions of the same role."""
-    import asyncio
-
     async with reader_pool.acquire() as other, reader_pool.acquire() as looking:
         running = asyncio.create_task(
             other.fetchval("SELECT 'pgsa-sentinel-55e1' FROM pg_sleep(1)")

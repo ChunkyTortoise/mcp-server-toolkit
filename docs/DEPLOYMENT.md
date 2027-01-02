@@ -46,12 +46,18 @@ Authorization bearer is identity. `X-Forwarded-User` and
 | Variable | Default | Limits |
 |---|---|---|
 | `MCP_DB_MAX_CALLS_PER_MINUTE` | 60 | `run_sql` calls per verified caller, counted in each process |
-| `MCP_DB_STATEMENT_TIMEOUT_MS` | 5000 | time Postgres spends on one statement |
+| `MCP_DB_STATEMENT_TIMEOUT_MS` | 5000 | time for one query, from the wait for a connection to the last row |
 | `MCP_DB_MAX_ROWS` | 100 | rows returned |
 | `MCP_DB_MAX_RESULT_BYTES` | 1000000 | bytes read before the server stops; the row that crosses the limit is kept |
 | `MCP_DB_MAX_OUTPUT_CHARS` | 20000 | characters in the reply, notices included |
 
 If you build the server with an `llm`, `query_database` and `explain_query` get the same call limit, each counted on its own. The call limit applies to HTTP only. The others also apply to stdio.
+
+A query that reaches its time limit is cancelled in Postgres, and the caller gets `Query cancelled: statement timeout`. The server then ends the transaction and resets the connection, with one second for each. A connection that does not answer in that time is closed, and the pool opens another.
+
+Over HTTP each verified caller can run only part of the queries that the connection pool has room for, so one caller cannot take every connection. A query over this limit, or one that finds no free connection, waits. If its turn does not come in time it fails with an error that starts with `Query not run`. The command uses the defaults of `PostgresClient` for the size of the pool (`max_pool_size`), the wait (`acquire_timeout_ms`) and the queries per caller (`max_queries_per_caller`). In your own server you can set them.
+
+`list_tables` does not count as a query here. Each statement it sends has the limit of `MCP_DB_STATEMENT_TIMEOUT_MS`, and its wait for a connection has no limit.
 
 ## Database role check
 

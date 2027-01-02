@@ -48,6 +48,10 @@ CREATE FUNCTION leak() RETURNS text LANGUAGE sql SECURITY DEFINER
 AS $$ SELECT secret FROM forbidden_secrets WHERE id = 1 $$;
 REVOKE EXECUTE ON FUNCTION leak() FROM PUBLIC;
 
+-- Each row takes a tenth of a second, so a query of many rows is slow while no row is.
+CREATE FUNCTION slow_row(n int) RETURNS int LANGUAGE sql VOLATILE
+AS $$ SELECT n FROM pg_sleep(0.1) $$;
+
 -- A stored cell whose text is an instruction to the agent. run_sql returns it
 -- verbatim: the toolkit does not filter SQL results (tests/test_database_http.py).
 CREATE TABLE notes (id int PRIMARY KEY, body text NOT NULL);

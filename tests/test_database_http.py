@@ -452,6 +452,56 @@ async def test_concurrent_callers_keep_their_own_rows(jwks):
     assert replies == [(False, ALICE_ROWS), (False, BOB_ROWS)] * 20
 
 
+SLOW_ROWS = "SELECT slow_row(g) AS n FROM generate_series(1, 100) g"
+
+
+async def test_many_quick_rows_that_add_up_reach_the_time_limit(jwks):
+    async with sessions(jwks, {"sub": ALICE}, statement_timeout_ms=500) as (s,):
+        started = time.monotonic()
+        is_error, text = await s.call("run_sql", sql=SLOW_ROWS)
+        assert time.monotonic() - started < 1.5
+    assert is_error and text.endswith("Query cancelled: statement timeout")
+
+
+async def test_one_callers_slow_queries_do_not_keep_another_waiting(jwks, caplog):
+    import asyncio
+
+    limits = {"acquire_timeout_ms": 700, "statement_timeout_ms": 2000}
+    with caplog.at_level(logging.DEBUG):
+        async with sessions(jwks, {"sub": ALICE}, {"sub": BOB}, **limits) as (alice, bob):
+            slow = [asyncio.create_task(alice.call("run_sql", sql=SLOW_ROWS)) for _ in range(6)]
+            await asyncio.sleep(0.3)
+            started = time.monotonic()
+            assert await bob.call("run_sql", sql=OWN_ROWS) == (False, BOB_ROWS)
+            assert time.monotonic() - started < 1
+            replies = await asyncio.gather(*slow)
+    assert all(is_error for is_error, _ in replies)
+    texts = [text.removeprefix("Error executing tool run_sql: ") for _, text in replies]
+    busy = "Query not run: too many of your queries are running, wait for one to end"
+    assert sorted(texts) == ["Query cancelled: statement timeout"] * 2 + [busy] * 4
+    for secret in (ALICE, BOB, "slow_row", DATABASE_URL):
+        assert secret not in "".join(texts)
+        assert secret not in caplog.text
+
+
+async def test_no_free_connection_is_a_clear_error_that_names_nobody(jwks, caplog):
+    import asyncio
+
+    limits = {"max_pool_size": 1, "acquire_timeout_ms": 200}
+    with caplog.at_level(logging.DEBUG):
+        async with sessions(jwks, {"sub": ALICE}, {"sub": BOB}, **limits) as (alice, bob):
+            slow = asyncio.create_task(alice.call("run_sql", sql=SLOW_ROWS))
+            await asyncio.sleep(0.3)
+            is_error, text = await bob.call("run_sql", sql=OWN_ROWS)
+            assert (await slow)[0] is False
+            assert await bob.call("run_sql", sql=OWN_ROWS) == (False, BOB_ROWS)
+    assert is_error
+    assert text.endswith("Query not run: no database connection was free, try again later")
+    for secret in (ALICE, BOB, "slow_row", "owned_orders", DATABASE_URL):
+        assert secret not in text
+        assert secret not in caplog.text
+
+
 async def test_a_token_that_names_no_user_sees_no_rows(jwks):
     """The client id is not used as a user, or a client called like a user would be one."""
     async with sessions(jwks, {"sub": None, "client_id": ALICE}) as (s,):

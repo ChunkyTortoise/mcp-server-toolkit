@@ -19,9 +19,18 @@ Usage:
 The server lifespan calls open() and close(). A pool passed in by the caller is
 used as is and never closed here.
 
-Every fetch_bounded transaction sets ``statement_timeout`` (SET LOCAL), so a slow
-query is cancelled by the server even when the role has no timeout of its own. An
-owned pool also gets it as a session default plus an asyncpg command_timeout.
+``statement_timeout_ms`` limits a whole fetch_bounded call: the waiting, the setup and
+every row. At the limit the client cancels the query in Postgres and raises
+``asyncpg.QueryCanceledError``. Each transaction also sets ``statement_timeout`` (SET
+LOCAL), so Postgres stops a statement that the client could not cancel. That setting is
+not enough alone, because Postgres starts its clock again for each row a cursor fetches.
+An owned pool also gets it as a session default plus an asyncpg command_timeout.
+
+A call waits at most ``acquire_timeout_ms`` for a connection, then raises
+DatabaseBusyError. Each caller the HTTP transport verified has at most
+``max_queries_per_caller`` fetch_bounded calls running, so one caller cannot take every
+connection.
+
 Results are read one row at a time against a byte budget (max_result_bytes), so a
 query that returns huge cells stops early. One row is still read in full: a single
 cell larger than the budget is held in memory once before the fetch stops.
@@ -41,9 +50,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
+import anyio
+
+from mcp_toolkit.framework.base_server import _Caller
 from mcp_toolkit.framework.http_auth import get_request_access_token
 from mcp_toolkit.servers.database_query.role_check import DatabaseRoleError, check_role
 from mcp_toolkit.servers.database_query.sql_safety import (
@@ -56,6 +71,18 @@ logger = logging.getLogger(__name__)
 
 # Kept so existing imports of the private name keep working.
 _validate_read_only = validate_read_only
+
+# How long a finished or cancelled query may take to end its transaction, and then to
+# reset its connection, before the connection is closed instead.
+_CLEANUP_SECONDS = 1.0
+
+
+class DatabaseBusyError(Exception):
+    """No database connection was free in time. The query did not run."""
+
+
+class CallerBusyError(DatabaseBusyError):
+    """The caller already has as many queries running as one caller may."""
 
 
 def _set_caller_sql() -> str:
@@ -129,6 +156,27 @@ def _row_dict(row: Any) -> dict[str, Any]:
     return out
 
 
+async def _give_back(pool: Any, conn: Any, end_transaction: Callable[[], Awaitable[None]]) -> None:
+    """End the transaction and return ``conn`` to ``pool``, or close it if that fails.
+
+    The one who asked may have gone, so a cancelled request does not interrupt this.
+    """
+    with anyio.CancelScope(shield=True):
+        try:
+            try:
+                async with asyncio.timeout(_CLEANUP_SECONDS):
+                    await end_transaction()
+            except Exception:
+                conn.terminate()
+                raise
+            finally:
+                await pool.release(conn, timeout=_CLEANUP_SECONDS)
+        except Exception as exc:
+            # The pool opens a new connection in its place. Only the type: a driver
+            # message can hold connection details.
+            logger.warning("closed a database connection (%s)", type(exc).__name__)
+
+
 @dataclass
 class PostgresClient:
     """asyncpg-backed database client with optional read-only enforcement.
@@ -145,6 +193,11 @@ class PostgresClient:
     ``DatabaseRoleError`` for a role that skips policies or reaches the server's files, and
     when the check itself fails; ``"warn"`` only logs; ``"off"`` does not look. By default a
     pool made from ``dsn`` gets ``"warn"`` and a ``pool`` you pass is not checked.
+
+    ``max_queries_per_caller`` is never more than one less than the size of the pool, unless
+    the pool has a single connection. Without a verified caller, as on stdio, it does not
+    apply. ``fetch``, ``execute`` and ``vector_search`` have no such limit and no limit on
+    the wait for a connection.
     """
 
     pool: Any = None
@@ -155,14 +208,26 @@ class PostgresClient:
     max_result_bytes: int = 1_000_000
     identify_caller: bool = False
     role_check: Literal["refuse", "warn", "off"] | None = None
+    acquire_timeout_ms: int = 2_000
+    max_queries_per_caller: int = 2
     open_failed: bool = field(default=False, init=False, repr=False)
     _logged_warnings: list[str] = field(default_factory=list, init=False, repr=False)
     _owned_pool: bool = field(default=False, init=False, repr=False)
     _users: int = field(default=0, init=False, repr=False)
     _open_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
+    # Weak, so a caller with no query running or waiting leaves no entry.
+    _caller_slots: WeakValueDictionary[str, asyncio.Semaphore] = field(
+        default_factory=WeakValueDictionary, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
-        for name in ("statement_timeout_ms", "max_result_bytes"):
+        for name in (
+            "max_pool_size",
+            "statement_timeout_ms",
+            "max_result_bytes",
+            "acquire_timeout_ms",
+            "max_queries_per_caller",
+        ):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -231,39 +296,89 @@ class PostgresClient:
             raise RuntimeError("PostgresClient has no pool; call open() or pass pool=")
         return self.pool
 
+    @asynccontextmanager
+    async def _caller_slot(self, pool: Any, wait_until: float) -> AsyncIterator[None]:
+        """Count this query against its verified caller, if the request has one."""
+        caller = _Caller.from_http()
+        if caller is None:
+            yield
+            return
+        allowed = min(self.max_queries_per_caller, pool.get_max_size() - 1)
+        slots = self._caller_slots.setdefault(caller.rate_key, asyncio.Semaphore(max(1, allowed)))
+        try:
+            async with asyncio.timeout_at(wait_until):
+                await slots.acquire()
+        except TimeoutError:
+            raise CallerBusyError("the caller has too many queries running") from None
+        try:
+            yield
+        finally:
+            slots.release()
+
     async def fetch_bounded(self, sql: str, max_rows: int) -> tuple[list[dict[str, Any]], bool]:
         """Run one read-only statement and return at most ``max_rows`` rows.
 
         Always validated as a single plain read, whatever ``read_only`` says. The
         rows come one at a time from a server-side cursor inside a READ ONLY
-        transaction with ``statement_timeout`` set, and reading stops after
-        ``max_rows`` rows or once the rows read pass ``max_result_bytes``, so a large
-        result is never fetched in full. The second item is True when reading
-        stopped at either limit (at the byte limit no further row is read, so it
-        can be True when no rows were left). A path or polygon comes back as text, and
-        a composite value as a dict.
+        transaction, and reading stops after ``max_rows`` rows or once the rows read pass
+        ``max_result_bytes``, so a large result is never fetched in full. The second item
+        is True when reading stopped at either limit (at the byte limit no further row is
+        read, so it can be True when no rows were left). A path or polygon comes back as
+        text, and a composite value as a dict.
+
+        Raises ``asyncpg.QueryCanceledError`` when the call is not done after
+        ``statement_timeout_ms``, and ``DatabaseBusyError`` when it got no connection.
         """
         if max_rows < 1:
             raise ValueError("max_rows must be at least 1")
         validate_single_read(sql)
+        pool = self._require_pool()
+        now = asyncio.get_running_loop().time()
+        deadline = now + self.statement_timeout_ms / 1000
+        wait_until = min(now + self.acquire_timeout_ms / 1000, deadline)
+        async with self._caller_slot(pool, wait_until):
+            waiting = asyncio.timeout_at(wait_until)
+            try:
+                async with waiting:
+                    conn = await pool.acquire()
+            except TimeoutError:
+                if not waiting.expired():
+                    raise
+                raise DatabaseBusyError("no database connection was free in time") from None
+            transaction = conn.transaction(readonly=True)
+            end_transaction = transaction.rollback
+            running = asyncio.timeout_at(deadline)
+            try:
+                async with running:
+                    await transaction.start()
+                    result = await self._read(conn, sql, max_rows)
+                end_transaction = transaction.commit
+                return result
+            except TimeoutError:
+                if not running.expired():
+                    raise
+                import asyncpg
+
+                raise asyncpg.QueryCanceledError("the query reached its time limit") from None
+            finally:
+                await _give_back(pool, conn, end_transaction)
+
+    async def _read(self, conn: Any, sql: str, max_rows: int) -> tuple[list[dict[str, Any]], bool]:
+        """The rows and the truncation flag of ``fetch_bounded``, inside its transaction."""
+        await conn.execute(f"SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}")
+        if self.identify_caller:
+            await conn.execute(_set_caller_sql())
+        cursor = await conn.cursor(sql)
         rows: list[dict[str, Any]] = []
         size = 0
-        async with self._require_pool().acquire() as conn:
-            async with conn.transaction(readonly=True):
-                await conn.execute(
-                    f"SET LOCAL statement_timeout = {int(self.statement_timeout_ms)}"
-                )
-                if self.identify_caller:
-                    await conn.execute(_set_caller_sql())
-                cursor = await conn.cursor(sql)
-                while size < self.max_result_bytes:
-                    row = await cursor.fetchrow()
-                    if row is None:
-                        return rows, False
-                    if len(rows) == max_rows:
-                        return rows, True
-                    rows.append(_row_dict(row))
-                    size += _row_size(rows[-1])
+        while size < self.max_result_bytes:
+            row = await cursor.fetchrow()
+            if row is None:
+                return rows, False
+            if len(rows) == max_rows:
+                return rows, True
+            rows.append(_row_dict(row))
+            size += _row_size(rows[-1])
         # Byte budget reached: stop without reading another row.
         return rows, True
 
