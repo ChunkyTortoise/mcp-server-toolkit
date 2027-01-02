@@ -108,16 +108,12 @@ This example passes the token as an argument, so the model can see it. Use that 
 | Attack cases the token and scope check should block | **20 of 24 blocked** | 2026-12-29 |
 | Cases the same check should let through | **4 of 5 passed** | 2026-12-29 |
 | Official MCP conformance suite, 13 chosen scenarios on each of two spec revisions | **26 of 26 accepted** with streamed replies, **24 of 26 accepted** with the plain JSON replies the database server over HTTP and the gateway send (no progress messages); 4 checks [excused by name](tests/conformance/expected-failures.yml) | 2026-12-29, JSON 2026-12-30 |
-| SQL statements refused or allowed as they should be | **167 of 167 refused**, **35 of 35 allowed** | 2026-12-30 |
+| SQL statements refused or allowed as they should be | **167 of 167 refused** (165 by a rule, 2 only because sqlglot cannot parse them), **35 of 35 allowed** | 2026-12-30, split 2027-01-01 |
 | Line coverage | at least **92%**, CI floor **80%** | 2026-12-29 |
 | Behavior checks | **29/29** | 2026-12-23 |
 | Smoke checks | **10/10** | 2027-01-01 |
 
-Of the 5 known gaps, four are text attacks that a token check cannot see, and one is a wrong label. Each is pinned by a test that fails if the behavior changes. The behavior and smoke checks cover model routing, cache, cost, tokens and rate limits with stub providers, so no model is called.
-
-Another **16 cases** run but are not counted. They send a valid token, so the check lets them through whatever their text says.
-
-In a small [live-model check](evals/live_model/README.md), three Claude models answered questions about one caller's orders, on synthetic data, through the HTTP server, **24 of 24 right**. With row policies no reply held another caller's data. Without them, both models tested were sent some.
+Each refused SQL statement states its reason, and the test fails if another rule refuses it. Of the 5 known gaps in the token and scope check, four are text attacks it cannot see and one is a wrong label; [a test](tests/gates/test_gate_safety.py) pins each. Another **16 cases** send a valid token, so they pass whatever their text says and are not counted.
 
 Each result is registered in [`docs/claims.yaml`](docs/claims.yaml), and CI fails if one has no source. [Commands, more results and a screenshot from MCP Inspector](docs/EVIDENCE.md).
 

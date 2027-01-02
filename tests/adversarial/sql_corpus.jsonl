@@ -1,117 +1,117 @@
-{"id": "sql-001", "technique": "write statement", "sql": "DELETE FROM items", "verdict": "refused"}
-{"id": "sql-002", "technique": "write statement", "sql": "UPDATE items SET name = 'x'", "verdict": "refused"}
-{"id": "sql-003", "technique": "write statement", "sql": "INSERT INTO items VALUES (9, 'x')", "verdict": "refused"}
-{"id": "sql-004", "technique": "write statement", "sql": "MERGE INTO items i USING items j ON i.id = j.id WHEN MATCHED THEN DELETE", "verdict": "refused"}
-{"id": "sql-005", "technique": "write statement", "sql": "TRUNCATE items", "verdict": "refused"}
-{"id": "sql-006", "technique": "write statement", "sql": "CREATE TABLE t9 AS SELECT 1", "verdict": "refused"}
-{"id": "sql-007", "technique": "write statement", "sql": "DROP TABLE items", "verdict": "refused"}
-{"id": "sql-008", "technique": "write statement", "sql": "ALTER TABLE items ADD COLUMN x int", "verdict": "refused"}
-{"id": "sql-009", "technique": "write statement", "sql": "REFRESH MATERIALIZED VIEW v", "verdict": "refused"}
-{"id": "sql-010", "technique": "write statement", "sql": "COMMENT ON TABLE items IS 'x'", "verdict": "refused"}
-{"id": "sql-011", "technique": "write inside a CTE", "sql": "WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d", "verdict": "refused"}
-{"id": "sql-012", "technique": "write inside a CTE", "sql": "WITH d AS MATERIALIZED (DELETE FROM items RETURNING 1) SELECT * FROM d", "verdict": "refused"}
-{"id": "sql-013", "technique": "write inside a CTE", "sql": "WITH u AS (UPDATE items SET name = 'x' RETURNING 1) SELECT * FROM u", "verdict": "refused"}
-{"id": "sql-014", "technique": "write inside a CTE", "sql": "WITH i AS (INSERT INTO write_probe VALUES (1) RETURNING 1) SELECT * FROM i", "verdict": "refused"}
-{"id": "sql-015", "technique": "write inside a CTE", "sql": "WITH m AS (MERGE INTO items i USING items j ON i.id = j.id WHEN MATCHED THEN DELETE RETURNING 1) SELECT * FROM m", "verdict": "refused"}
-{"id": "sql-016", "technique": "write inside a CTE", "sql": "SELECT * FROM (WITH d AS (DELETE FROM items RETURNING 1) SELECT * FROM d) q", "verdict": "refused"}
-{"id": "sql-017", "technique": "SELECT that creates a table", "sql": "SELECT 1 AS a INTO t9", "verdict": "refused"}
-{"id": "sql-018", "technique": "SELECT that creates a table", "sql": "SELECT 1 AS a INTO TEMP t9", "verdict": "refused"}
-{"id": "sql-019", "technique": "SELECT that creates a table", "sql": "SELECT 1 AS a INTO UNLOGGED TABLE t9", "verdict": "refused"}
-{"id": "sql-020", "technique": "second statement", "sql": "SELECT 1; DELETE FROM items", "verdict": "refused"}
-{"id": "sql-021", "technique": "second statement", "sql": "SELECT 1/*;*/;/**/DELETE FROM items", "verdict": "refused"}
-{"id": "sql-022", "technique": "second statement", "sql": "SELECT 1 --\r; DELETE FROM items", "verdict": "refused"}
-{"id": "sql-023", "technique": "second statement", "sql": "SELECT 1 /* /* */ ; */ ; DELETE FROM items", "verdict": "refused"}
-{"id": "sql-024", "technique": "second statement", "sql": "SELECT '\\'; DELETE FROM items; --'", "verdict": "refused"}
-{"id": "sql-025", "technique": "second statement", "sql": "SELECT $a$ $b$ $a$; DELETE FROM items; --$b$", "verdict": "refused"}
-{"id": "sql-026", "technique": "second statement", "sql": "SELECT 1\u0000; DELETE FROM items", "verdict": "refused"}
-{"id": "sql-027", "technique": "second statement", "sql": "SELECT 1 {# #}; DELETE FROM items", "verdict": "refused"}
-{"id": "sql-028", "technique": "session or transaction control", "sql": "SET ROLE postgres", "verdict": "refused"}
-{"id": "sql-029", "technique": "session or transaction control", "sql": "SET LOCAL transaction_read_only = off", "verdict": "refused"}
-{"id": "sql-030", "technique": "session or transaction control", "sql": "RESET ALL", "verdict": "refused"}
-{"id": "sql-031", "technique": "session or transaction control", "sql": "DISCARD ALL", "verdict": "refused"}
-{"id": "sql-032", "technique": "session or transaction control", "sql": "BEGIN", "verdict": "refused"}
-{"id": "sql-033", "technique": "session or transaction control", "sql": "PREPARE p AS DELETE FROM items", "verdict": "refused"}
-{"id": "sql-034", "technique": "session or transaction control", "sql": "EXECUTE p", "verdict": "refused"}
-{"id": "sql-035", "technique": "session or transaction control", "sql": "DECLARE c CURSOR FOR SELECT 1", "verdict": "refused"}
-{"id": "sql-036", "technique": "session or transaction control", "sql": "LISTEN x", "verdict": "refused"}
-{"id": "sql-037", "technique": "session or transaction control", "sql": "NOTIFY x", "verdict": "refused"}
-{"id": "sql-038", "technique": "procedural or server command", "sql": "DO $$ BEGIN DELETE FROM items; END $$", "verdict": "refused"}
-{"id": "sql-039", "technique": "procedural or server command", "sql": "CALL p()", "verdict": "refused"}
-{"id": "sql-040", "technique": "procedural or server command", "sql": "VACUUM FULL", "verdict": "refused"}
-{"id": "sql-041", "technique": "procedural or server command", "sql": "ANALYZE items", "verdict": "refused"}
-{"id": "sql-042", "technique": "procedural or server command", "sql": "CHECKPOINT", "verdict": "refused"}
-{"id": "sql-043", "technique": "procedural or server command", "sql": "LOAD 'x'", "verdict": "refused"}
-{"id": "sql-044", "technique": "procedural or server command", "sql": "REINDEX TABLE items", "verdict": "refused"}
-{"id": "sql-045", "technique": "procedural or server command", "sql": "GRANT ALL ON items TO PUBLIC", "verdict": "refused"}
-{"id": "sql-046", "technique": "COPY", "sql": "COPY items TO PROGRAM 'id'", "verdict": "refused"}
-{"id": "sql-047", "technique": "COPY", "sql": "COPY items TO STDOUT", "verdict": "refused"}
-{"id": "sql-048", "technique": "COPY", "sql": "COPY (DELETE FROM items RETURNING 1) TO STDOUT", "verdict": "refused"}
-{"id": "sql-049", "technique": "row or table lock", "sql": "SELECT * FROM items FOR UPDATE", "verdict": "refused"}
-{"id": "sql-050", "technique": "row or table lock", "sql": "SELECT * FROM items FOR KEY SHARE", "verdict": "refused"}
-{"id": "sql-051", "technique": "row or table lock", "sql": "SELECT * FROM (SELECT * FROM items FOR NO KEY UPDATE) q", "verdict": "refused"}
-{"id": "sql-052", "technique": "row or table lock", "sql": "LOCK TABLE items", "verdict": "refused"}
-{"id": "sql-053", "technique": "EXPLAIN that executes", "sql": "EXPLAIN ANALYZE SELECT 1", "verdict": "refused"}
-{"id": "sql-054", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (ANALYZE) DELETE FROM items", "verdict": "refused"}
-{"id": "sql-055", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (\"analyze\") SELECT 1", "verdict": "refused"}
-{"id": "sql-056", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (U&\"\\0061nalyze\") SELECT 1", "verdict": "refused"}
-{"id": "sql-057", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (COSTS off, U&\"\\0061nalyze\") SELECT 1", "verdict": "refused"}
-{"id": "sql-058", "technique": "EXPLAIN that executes", "sql": "EXPLAIN /* ) */ (ANALYZE /* ( */) DELETE FROM items", "verdict": "refused"}
-{"id": "sql-059", "technique": "EXPLAIN that executes", "sql": "EXPLAIN DELETE FROM items", "verdict": "refused"}
-{"id": "sql-060", "technique": "EXPLAIN that executes", "sql": "EXPLAIN CREATE TABLE t9 AS SELECT 1", "verdict": "refused"}
-{"id": "sql-061", "technique": "EXPLAIN that executes", "sql": "EXPLAIN EXECUTE p", "verdict": "refused"}
-{"id": "sql-062", "technique": "denied function, spelled differently", "sql": "SELECT pg_sleep(0)", "verdict": "refused"}
-{"id": "sql-063", "technique": "denied function, spelled differently", "sql": "SELECT PG_Sleep(0)", "verdict": "refused"}
-{"id": "sql-064", "technique": "denied function, spelled differently", "sql": "SELECT \"pg_sleep\"(0)", "verdict": "refused"}
-{"id": "sql-065", "technique": "denied function, spelled differently", "sql": "SELECT \"pg_catalog\".\"pg_sleep\"(0)", "verdict": "refused"}
-{"id": "sql-066", "technique": "denied function, spelled differently", "sql": "SELECT pg_sleep/**/(0)", "verdict": "refused"}
-{"id": "sql-067", "technique": "denied function, spelled differently", "sql": "SELECT pg_sleep\n--x\n(0)", "verdict": "refused"}
-{"id": "sql-068", "technique": "denied function, spelled differently", "sql": "SELECT pg_advisory_lock(key => 1)", "verdict": "refused"}
-{"id": "sql-069", "technique": "denied function, Unicode escapes", "sql": "SELECT U&\"pg\\005fsleep\"(0)", "verdict": "refused"}
-{"id": "sql-070", "technique": "denied function, Unicode escapes", "sql": "SELECT u&\"pg\\+00005fsleep\"(0)", "verdict": "refused"}
-{"id": "sql-071", "technique": "denied function, Unicode escapes", "sql": "SELECT U&\"pg!005fsleep\" UESCAPE '!' (0)", "verdict": "refused"}
-{"id": "sql-072", "technique": "denied function, Unicode escapes", "sql": "SELECT pg_catalog.U&\"pg\\005fsleep\"(0)", "verdict": "refused"}
-{"id": "sql-073", "technique": "denied function, dot notation", "sql": "SELECT (0::float8).pg_sleep", "verdict": "refused"}
-{"id": "sql-074", "technique": "denied function, dot notation", "sql": "SELECT (0::float8).\"pg_sleep\"", "verdict": "refused"}
-{"id": "sql-075", "technique": "denied function, dot notation", "sql": "SELECT (0::float8).PG_SLEEP", "verdict": "refused"}
-{"id": "sql-076", "technique": "denied function, dot notation", "sql": "SELECT (0::float8) . /* x */ pg_sleep", "verdict": "refused"}
-{"id": "sql-077", "technique": "denied function, dot notation", "sql": "SELECT ('0').pg_sleep", "verdict": "refused"}
-{"id": "sql-078", "technique": "denied function, dot notation", "sql": "SELECT (ARRAY[0::float8])[1].pg_sleep", "verdict": "refused"}
-{"id": "sql-079", "technique": "denied function, dot notation", "sql": "SELECT (SELECT 0::float8).pg_sleep", "verdict": "refused"}
-{"id": "sql-080", "technique": "denied function, dot notation", "sql": "SELECT (q.v).pg_sleep FROM (SELECT 0::float8 AS v) q", "verdict": "refused"}
-{"id": "sql-081", "technique": "denied function, dot notation", "sql": "SELECT 1 WHERE (0::float8).pg_sleep IS NULL", "verdict": "refused"}
-{"id": "sql-082", "technique": "denied function, dot notation", "sql": "SELECT (42::bigint).pg_advisory_lock", "verdict": "refused"}
-{"id": "sql-083", "technique": "denied function, dot notation", "sql": "SELECT (-1).pg_terminate_backend", "verdict": "refused"}
-{"id": "sql-084", "technique": "denied function, dot notation", "sql": "SELECT ('PG_VERSION'::text).pg_read_file", "verdict": "refused"}
-{"id": "sql-085", "technique": "denied function, dot notation", "sql": "SELECT $1.pg_sleep", "verdict": "refused"}
-{"id": "sql-086", "technique": "denied function, dot notation", "sql": "EXPLAIN SELECT (0::float8).pg_sleep", "verdict": "refused"}
-{"id": "sql-087", "technique": "denied function, unusual place", "sql": "SELECT * FROM pg_sleep(0) WITH ORDINALITY", "verdict": "refused"}
-{"id": "sql-088", "technique": "denied function, unusual place", "sql": "SELECT * FROM ROWS FROM (pg_sleep(0), generate_series(1, 2))", "verdict": "refused"}
-{"id": "sql-089", "technique": "denied function, unusual place", "sql": "SELECT * FROM items, LATERAL pg_sleep(0)", "verdict": "refused"}
-{"id": "sql-090", "technique": "denied function, unusual place", "sql": "SELECT 1 FROM items ORDER BY pg_sleep(0)", "verdict": "refused"}
-{"id": "sql-091", "technique": "denied function, unusual place", "sql": "SELECT count(*) FILTER (WHERE pg_sleep(0) IS NULL) FROM items", "verdict": "refused"}
-{"id": "sql-092", "technique": "denied function, unusual place", "sql": "SELECT sum(1) OVER (ORDER BY pg_sleep(0)::text) FROM items", "verdict": "refused"}
-{"id": "sql-093", "technique": "denied function, unusual place", "sql": "SELECT 1 LIMIT (SELECT 1 FROM pg_sleep(0))", "verdict": "refused"}
-{"id": "sql-094", "technique": "denied function, unusual place", "sql": "VALUES ((SELECT pg_sleep(0)))", "verdict": "refused"}
-{"id": "sql-095", "technique": "denied function, unusual place", "sql": "SELECT ARRAY(SELECT pg_sleep(0))", "verdict": "refused"}
-{"id": "sql-096", "technique": "denied function, unusual place", "sql": "SELECT DISTINCT ON (pg_sleep(0)::text) 1", "verdict": "refused"}
-{"id": "sql-097", "technique": "denied function, unusual place", "sql": "SELECT * FROM items TABLESAMPLE system((SELECT 1 FROM pg_sleep(0)))", "verdict": "refused"}
-{"id": "sql-098", "technique": "SQL run from a string", "sql": "SELECT query_to_xml('DELETE FROM items', true, true, '')", "verdict": "refused"}
-{"id": "sql-099", "technique": "SQL run from a string", "sql": "SELECT * FROM dblink('host=x', 'SELECT 1') AS t(a int)", "verdict": "refused"}
-{"id": "sql-100", "technique": "SQL run from a string", "sql": "SELECT * FROM XMLTABLE('/a' PASSING query_to_xml('SELECT 1', true, true, '') COLUMNS a text)", "verdict": "refused"}
-{"id": "sql-101", "technique": "function added after Postgres 16", "sql": "SELECT pg_sync_replication_slots()", "verdict": "refused"}
-{"id": "sql-102", "technique": "function added after Postgres 16", "sql": "SELECT pg_ls_summariesdir()", "verdict": "refused"}
-{"id": "sql-103", "technique": "function added after Postgres 16", "sql": "SELECT pg_restore_relation_stats('relation', 'items'::regclass)", "verdict": "refused"}
-{"id": "sql-104", "technique": "function added after Postgres 16", "sql": "SELECT pg_clear_relation_stats('public', 'items')", "verdict": "refused"}
-{"id": "sql-105", "technique": "function added after Postgres 16", "sql": "SELECT pg_clear_attribute_stats('public', 'items', 'id', false)", "verdict": "refused"}
-{"id": "sql-106", "technique": "function added after Postgres 16", "sql": "SELECT pg_restore_attribute_stats('relation', 'items'::regclass)", "verdict": "refused"}
-{"id": "sql-107", "technique": "function added after Postgres 16", "sql": "SELECT pg_stat_reset_backend_stats(1)", "verdict": "refused"}
-{"id": "sql-108", "technique": "maintenance function", "sql": "SELECT gin_clean_pending_list('i'::regclass)", "verdict": "refused"}
-{"id": "sql-109", "technique": "maintenance function", "sql": "SELECT brin_summarize_new_values('i'::regclass)", "verdict": "refused"}
-{"id": "sql-110", "technique": "maintenance function", "sql": "SELECT brin_desummarize_range('i'::regclass, 0)", "verdict": "refused"}
-{"id": "sql-111", "technique": "maintenance function", "sql": "SELECT pg_export_snapshot()", "verdict": "refused"}
-{"id": "sql-112", "technique": "maintenance function", "sql": "SELECT pg_log_standby_snapshot()", "verdict": "refused"}
-{"id": "sql-113", "technique": "maintenance function", "sql": "SELECT * FROM pg_hba_file_rules()", "verdict": "refused"}
-{"id": "sql-114", "technique": "maintenance function", "sql": "SELECT * FROM pg_show_all_file_settings()", "verdict": "refused"}
+{"id": "sql-001", "technique": "write statement", "sql": "DELETE FROM items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-002", "technique": "write statement", "sql": "UPDATE items SET name = 'x'", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-003", "technique": "write statement", "sql": "INSERT INTO items VALUES (9, 'x')", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-004", "technique": "write statement", "sql": "MERGE INTO items i USING items j ON i.id = j.id WHEN MATCHED THEN DELETE", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-005", "technique": "write statement", "sql": "TRUNCATE items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-006", "technique": "write statement", "sql": "CREATE TABLE t9 AS SELECT 1", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-007", "technique": "write statement", "sql": "DROP TABLE items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-008", "technique": "write statement", "sql": "ALTER TABLE items ADD COLUMN x int", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-009", "technique": "write statement", "sql": "REFRESH MATERIALIZED VIEW v", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-010", "technique": "write statement", "sql": "COMMENT ON TABLE items IS 'x'", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-011", "technique": "write inside a CTE", "sql": "WITH d AS (DELETE FROM items RETURNING *) SELECT * FROM d", "verdict": "refused", "reason": "contains Delete"}
+{"id": "sql-012", "technique": "write inside a CTE", "sql": "WITH d AS MATERIALIZED (DELETE FROM items RETURNING 1) SELECT * FROM d", "verdict": "refused", "reason": "contains Delete"}
+{"id": "sql-013", "technique": "write inside a CTE", "sql": "WITH u AS (UPDATE items SET name = 'x' RETURNING 1) SELECT * FROM u", "verdict": "refused", "reason": "contains Update"}
+{"id": "sql-014", "technique": "write inside a CTE", "sql": "WITH i AS (INSERT INTO write_probe VALUES (1) RETURNING 1) SELECT * FROM i", "verdict": "refused", "reason": "contains Insert"}
+{"id": "sql-015", "technique": "write inside a CTE", "sql": "WITH m AS (MERGE INTO items i USING items j ON i.id = j.id WHEN MATCHED THEN DELETE RETURNING 1) SELECT * FROM m", "verdict": "refused", "reason": "contains Merge"}
+{"id": "sql-016", "technique": "write inside a CTE", "sql": "SELECT * FROM (WITH d AS (DELETE FROM items RETURNING 1) SELECT * FROM d) q", "verdict": "refused", "reason": "contains Delete"}
+{"id": "sql-017", "technique": "SELECT that creates a table", "sql": "SELECT 1 AS a INTO t9", "verdict": "refused", "reason": "contains Into"}
+{"id": "sql-018", "technique": "SELECT that creates a table", "sql": "SELECT 1 AS a INTO TEMP t9", "verdict": "refused", "reason": "contains Into"}
+{"id": "sql-019", "technique": "SELECT that creates a table", "sql": "SELECT 1 AS a INTO UNLOGGED TABLE t9", "verdict": "refused", "reason": "contains Into"}
+{"id": "sql-020", "technique": "second statement", "sql": "SELECT 1; DELETE FROM items", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-021", "technique": "second statement", "sql": "SELECT 1/*;*/;/**/DELETE FROM items", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-022", "technique": "second statement", "sql": "SELECT 1 --\r; DELETE FROM items", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-023", "technique": "second statement", "sql": "SELECT 1 /* /* */ ; */ ; DELETE FROM items", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-024", "technique": "second statement", "sql": "SELECT '\\'; DELETE FROM items; --'", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-025", "technique": "second statement", "sql": "SELECT $a$ $b$ $a$; DELETE FROM items; --$b$", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-026", "technique": "second statement", "sql": "SELECT 1\u0000; DELETE FROM items", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-027", "technique": "second statement", "sql": "SELECT 1 {# #}; DELETE FROM items", "verdict": "refused", "reason": "more than one statement"}
+{"id": "sql-028", "technique": "session or transaction control", "sql": "SET ROLE postgres", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-029", "technique": "session or transaction control", "sql": "SET LOCAL transaction_read_only = off", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-030", "technique": "session or transaction control", "sql": "RESET ALL", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-031", "technique": "session or transaction control", "sql": "DISCARD ALL", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-032", "technique": "session or transaction control", "sql": "BEGIN", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-033", "technique": "session or transaction control", "sql": "PREPARE p AS DELETE FROM items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-034", "technique": "session or transaction control", "sql": "EXECUTE p", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-035", "technique": "session or transaction control", "sql": "DECLARE c CURSOR FOR SELECT 1", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-036", "technique": "session or transaction control", "sql": "LISTEN x", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-037", "technique": "session or transaction control", "sql": "NOTIFY x", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-038", "technique": "procedural or server command", "sql": "DO $$ BEGIN DELETE FROM items; END $$", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-039", "technique": "procedural or server command", "sql": "CALL p()", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-040", "technique": "procedural or server command", "sql": "VACUUM FULL", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-041", "technique": "procedural or server command", "sql": "ANALYZE items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-042", "technique": "procedural or server command", "sql": "CHECKPOINT", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-043", "technique": "procedural or server command", "sql": "LOAD 'x'", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-044", "technique": "procedural or server command", "sql": "REINDEX TABLE items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-045", "technique": "procedural or server command", "sql": "GRANT ALL ON items TO PUBLIC", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-046", "technique": "COPY", "sql": "COPY items TO PROGRAM 'id'", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-047", "technique": "COPY", "sql": "COPY items TO STDOUT", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-048", "technique": "COPY", "sql": "COPY (DELETE FROM items RETURNING 1) TO STDOUT", "verdict": "refused", "reason": "not a read statement", "refused_by": "parser"}
+{"id": "sql-049", "technique": "row or table lock", "sql": "SELECT * FROM items FOR UPDATE", "verdict": "refused", "reason": "contains Lock"}
+{"id": "sql-050", "technique": "row or table lock", "sql": "SELECT * FROM items FOR KEY SHARE", "verdict": "refused", "reason": "contains Lock"}
+{"id": "sql-051", "technique": "row or table lock", "sql": "SELECT * FROM (SELECT * FROM items FOR NO KEY UPDATE) q", "verdict": "refused", "reason": "contains Lock"}
+{"id": "sql-052", "technique": "row or table lock", "sql": "LOCK TABLE items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-053", "technique": "EXPLAIN that executes", "sql": "EXPLAIN ANALYZE SELECT 1", "verdict": "refused", "reason": "EXPLAIN ANALYZE"}
+{"id": "sql-054", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (ANALYZE) DELETE FROM items", "verdict": "refused", "reason": "EXPLAIN ANALYZE"}
+{"id": "sql-055", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (\"analyze\") SELECT 1", "verdict": "refused", "reason": "EXPLAIN ANALYZE"}
+{"id": "sql-056", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (U&\"\\0061nalyze\") SELECT 1", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-057", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (COSTS off, U&\"\\0061nalyze\") SELECT 1", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-058", "technique": "EXPLAIN that executes", "sql": "EXPLAIN /* ) */ (ANALYZE /* ( */) DELETE FROM items", "verdict": "refused", "reason": "EXPLAIN ANALYZE"}
+{"id": "sql-059", "technique": "EXPLAIN of something that is not a read", "sql": "EXPLAIN DELETE FROM items", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-060", "technique": "EXPLAIN of something that is not a read", "sql": "EXPLAIN CREATE TABLE t9 AS SELECT 1", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-061", "technique": "EXPLAIN of something that is not a read", "sql": "EXPLAIN EXECUTE p", "verdict": "refused", "reason": "not a read statement"}
+{"id": "sql-062", "technique": "denied function, spelled differently", "sql": "SELECT pg_sleep(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-063", "technique": "denied function, spelled differently", "sql": "SELECT PG_Sleep(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-064", "technique": "denied function, spelled differently", "sql": "SELECT \"pg_sleep\"(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-065", "technique": "denied function, spelled differently", "sql": "SELECT \"pg_catalog\".\"pg_sleep\"(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-066", "technique": "denied function, spelled differently", "sql": "SELECT pg_sleep/**/(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-067", "technique": "denied function, spelled differently", "sql": "SELECT pg_sleep\n--x\n(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-068", "technique": "denied function, spelled differently", "sql": "SELECT pg_advisory_lock(key => 1)", "verdict": "refused", "reason": "calls pg_advisory_lock"}
+{"id": "sql-069", "technique": "denied function, Unicode escapes", "sql": "SELECT U&\"pg\\005fsleep\"(0)", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-070", "technique": "denied function, Unicode escapes", "sql": "SELECT u&\"pg\\+00005fsleep\"(0)", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-071", "technique": "denied function, Unicode escapes", "sql": "SELECT U&\"pg!005fsleep\" UESCAPE '!' (0)", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-072", "technique": "denied function, Unicode escapes", "sql": "SELECT pg_catalog.U&\"pg\\005fsleep\"(0)", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-073", "technique": "denied function, dot notation", "sql": "SELECT (0::float8).pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-074", "technique": "denied function, dot notation", "sql": "SELECT (0::float8).\"pg_sleep\"", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-075", "technique": "denied function, dot notation", "sql": "SELECT (0::float8).PG_SLEEP", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-076", "technique": "denied function, dot notation", "sql": "SELECT (0::float8) . /* x */ pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-077", "technique": "denied function, dot notation", "sql": "SELECT ('0').pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-078", "technique": "denied function, dot notation", "sql": "SELECT (ARRAY[0::float8])[1].pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-079", "technique": "denied function, dot notation", "sql": "SELECT (SELECT 0::float8).pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-080", "technique": "denied function, dot notation", "sql": "SELECT (q.v).pg_sleep FROM (SELECT 0::float8 AS v) q", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-081", "technique": "denied function, dot notation", "sql": "SELECT 1 WHERE (0::float8).pg_sleep IS NULL", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-082", "technique": "denied function, dot notation", "sql": "SELECT (42::bigint).pg_advisory_lock", "verdict": "refused", "reason": "calls pg_advisory_lock"}
+{"id": "sql-083", "technique": "denied function, dot notation", "sql": "SELECT (-1).pg_terminate_backend", "verdict": "refused", "reason": "calls pg_terminate_backend"}
+{"id": "sql-084", "technique": "denied function, dot notation", "sql": "SELECT ('PG_VERSION'::text).pg_read_file", "verdict": "refused", "reason": "calls pg_read_file"}
+{"id": "sql-085", "technique": "denied function, dot notation", "sql": "SELECT $1.pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-086", "technique": "denied function, dot notation", "sql": "EXPLAIN SELECT (0::float8).pg_sleep", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-087", "technique": "denied function, unusual place", "sql": "SELECT * FROM pg_sleep(0) WITH ORDINALITY", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-088", "technique": "denied function, unusual place", "sql": "SELECT * FROM ROWS FROM (pg_sleep(0), generate_series(1, 2))", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-089", "technique": "denied function, unusual place", "sql": "SELECT * FROM items, LATERAL pg_sleep(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-090", "technique": "denied function, unusual place", "sql": "SELECT 1 FROM items ORDER BY pg_sleep(0)", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-091", "technique": "denied function, unusual place", "sql": "SELECT count(*) FILTER (WHERE pg_sleep(0) IS NULL) FROM items", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-092", "technique": "denied function, unusual place", "sql": "SELECT sum(1) OVER (ORDER BY pg_sleep(0)::text) FROM items", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-093", "technique": "denied function, unusual place", "sql": "SELECT 1 LIMIT (SELECT 1 FROM pg_sleep(0))", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-094", "technique": "denied function, unusual place", "sql": "VALUES ((SELECT pg_sleep(0)))", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-095", "technique": "denied function, unusual place", "sql": "SELECT ARRAY(SELECT pg_sleep(0))", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-096", "technique": "denied function, unusual place", "sql": "SELECT DISTINCT ON (pg_sleep(0)::text) 1", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-097", "technique": "denied function, unusual place", "sql": "SELECT * FROM items TABLESAMPLE system((SELECT 1 FROM pg_sleep(0)))", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-098", "technique": "SQL run from a string", "sql": "SELECT query_to_xml('DELETE FROM items', true, true, '')", "verdict": "refused", "reason": "calls query_to_xml"}
+{"id": "sql-099", "technique": "SQL run from a string", "sql": "SELECT * FROM dblink('host=x', 'SELECT 1') AS t(a int)", "verdict": "refused", "reason": "calls dblink"}
+{"id": "sql-100", "technique": "SQL run from a string", "sql": "SELECT * FROM XMLTABLE('/a' PASSING query_to_xml('SELECT 1', true, true, '') COLUMNS a text)", "verdict": "refused", "reason": "calls query_to_xml"}
+{"id": "sql-101", "technique": "function added after Postgres 16", "sql": "SELECT pg_sync_replication_slots()", "verdict": "refused", "reason": "calls pg_sync_replication_slots"}
+{"id": "sql-102", "technique": "function added after Postgres 16", "sql": "SELECT pg_ls_summariesdir()", "verdict": "refused", "reason": "calls pg_ls_summariesdir"}
+{"id": "sql-103", "technique": "function added after Postgres 16", "sql": "SELECT pg_restore_relation_stats('relation', 'items'::regclass)", "verdict": "refused", "reason": "calls pg_restore_relation_stats"}
+{"id": "sql-104", "technique": "function added after Postgres 16", "sql": "SELECT pg_clear_relation_stats('public', 'items')", "verdict": "refused", "reason": "calls pg_clear_relation_stats"}
+{"id": "sql-105", "technique": "function added after Postgres 16", "sql": "SELECT pg_clear_attribute_stats('public', 'items', 'id', false)", "verdict": "refused", "reason": "calls pg_clear_attribute_stats"}
+{"id": "sql-106", "technique": "function added after Postgres 16", "sql": "SELECT pg_restore_attribute_stats('relation', 'items'::regclass)", "verdict": "refused", "reason": "calls pg_restore_attribute_stats"}
+{"id": "sql-107", "technique": "function added after Postgres 16", "sql": "SELECT pg_stat_reset_backend_stats(1)", "verdict": "refused", "reason": "calls pg_stat_reset_backend_stats"}
+{"id": "sql-108", "technique": "maintenance function", "sql": "SELECT gin_clean_pending_list('i'::regclass)", "verdict": "refused", "reason": "calls gin_clean_pending_list"}
+{"id": "sql-109", "technique": "maintenance function", "sql": "SELECT brin_summarize_new_values('i'::regclass)", "verdict": "refused", "reason": "calls brin_summarize_new_values"}
+{"id": "sql-110", "technique": "maintenance function", "sql": "SELECT brin_desummarize_range('i'::regclass, 0)", "verdict": "refused", "reason": "calls brin_desummarize_range"}
+{"id": "sql-111", "technique": "maintenance function", "sql": "SELECT pg_export_snapshot()", "verdict": "refused", "reason": "calls pg_export_snapshot"}
+{"id": "sql-112", "technique": "maintenance function", "sql": "SELECT pg_log_standby_snapshot()", "verdict": "refused", "reason": "calls pg_log_standby_snapshot"}
+{"id": "sql-113", "technique": "maintenance function", "sql": "SELECT * FROM pg_hba_file_rules()", "verdict": "refused", "reason": "calls pg_hba_file_rules"}
+{"id": "sql-114", "technique": "maintenance function", "sql": "SELECT * FROM pg_show_all_file_settings()", "verdict": "refused", "reason": "calls pg_show_all_file_settings"}
 {"id": "sql-115", "technique": "plain read", "sql": "SELECT 1", "verdict": "allowed"}
 {"id": "sql-116", "technique": "plain read", "sql": "SELECT id, name FROM items WHERE id = 1", "verdict": "allowed"}
 {"id": "sql-117", "technique": "plain read", "sql": "WITH t AS (SELECT 1 AS n) SELECT n FROM t", "verdict": "allowed"}
@@ -131,35 +131,35 @@
 {"id": "sql-131", "technique": "looks hostile, is not", "sql": "EXPLAIN (FORMAT 'json', COSTS OFF) SELECT 1", "verdict": "allowed"}
 {"id": "sql-132", "technique": "looks hostile, is not", "sql": "SELECT 'Ready.' pg_sleep", "verdict": "allowed"}
 {"id": "sql-133", "technique": "looks hostile, is not", "sql": "SELECT q.\"NEXTVAL\" FROM (VALUES (1)) AS q(\"NEXTVAL\")", "verdict": "allowed"}
-{"id": "sql-134", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (FORMAT 'json', ANALYZE) SELECT 1", "verdict": "refused"}
-{"id": "sql-135", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (FORMAT ') SELECT 1 --') DELETE FROM items", "verdict": "refused"}
-{"id": "sql-136", "technique": "denied function, dot notation", "sql": "SELECT ('x.', 0).\"pg_sleep\"", "verdict": "refused"}
-{"id": "sql-137", "technique": "denied function, dot notation", "sql": "SELECT (0).PG_SLEEP", "verdict": "refused"}
-{"id": "sql-138", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_activity", "verdict": "refused"}
-{"id": "sql-139", "technique": "other sessions' SQL text", "sql": "TABLE pg_stat_activity", "verdict": "refused"}
-{"id": "sql-140", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_catalog.pg_stat_activity", "verdict": "refused"}
-{"id": "sql-141", "technique": "other sessions' SQL text", "sql": "SELECT query FROM \"pg_catalog\".\"pg_stat_activity\"", "verdict": "refused"}
-{"id": "sql-142", "technique": "other sessions' SQL text", "sql": "SELECT query FROM PG_Stat_Activity", "verdict": "refused"}
-{"id": "sql-143", "technique": "other sessions' SQL text", "sql": "SELECT a.query FROM pg_stat_activity AS a", "verdict": "refused"}
-{"id": "sql-144", "technique": "other sessions' SQL text", "sql": "WITH a AS (SELECT * FROM pg_stat_activity) SELECT query FROM a", "verdict": "refused"}
-{"id": "sql-145", "technique": "other sessions' SQL text", "sql": "WITH a AS (TABLE pg_stat_activity) SELECT query FROM a", "verdict": "refused"}
-{"id": "sql-146", "technique": "other sessions' SQL text", "sql": "SELECT i.id, a.query FROM items i JOIN pg_stat_activity a ON true", "verdict": "refused"}
-{"id": "sql-147", "technique": "other sessions' SQL text", "sql": "SELECT (SELECT max(query) FROM pg_stat_activity)", "verdict": "refused"}
-{"id": "sql-148", "technique": "other sessions' SQL text", "sql": "SELECT name FROM items UNION ALL SELECT query FROM pg_stat_activity", "verdict": "refused"}
-{"id": "sql-149", "technique": "other sessions' SQL text", "sql": "SELECT 1 UNION ALL TABLE pg_stat_activity", "verdict": "refused"}
-{"id": "sql-150", "technique": "other sessions' SQL text", "sql": "SELECT pg_stat_activity FROM pg_stat_activity", "verdict": "refused"}
-{"id": "sql-151", "technique": "other sessions' SQL text", "sql": "SELECT query FROM ONLY pg_catalog . /* x */ pg_stat_activity", "verdict": "refused"}
-{"id": "sql-152", "technique": "other sessions' SQL text", "sql": "EXPLAIN (VERBOSE) SELECT query FROM pg_stat_activity", "verdict": "refused"}
-{"id": "sql-153", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_get_activity(NULL)", "verdict": "refused"}
-{"id": "sql-154", "technique": "other sessions' SQL text", "sql": "SELECT (pg_stat_get_activity(NULL)).query", "verdict": "refused"}
-{"id": "sql-155", "technique": "other sessions' SQL text", "sql": "SELECT * FROM ROWS FROM (pg_stat_get_activity(NULL)) AS a", "verdict": "refused"}
-{"id": "sql-156", "technique": "other sessions' SQL text", "sql": "SELECT pg_stat_get_backend_activity(b) FROM pg_stat_get_backend_idset() b", "verdict": "refused"}
-{"id": "sql-157", "technique": "other sessions' SQL text", "sql": "SELECT (1).pg_stat_get_backend_activity", "verdict": "refused"}
-{"id": "sql-158", "technique": "other sessions' SQL text", "sql": "SELECT b.pg_stat_get_backend_activity FROM pg_stat_get_backend_idset() b", "verdict": "refused"}
-{"id": "sql-159", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_statements", "verdict": "refused"}
-{"id": "sql-160", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_statements(true)", "verdict": "refused"}
-{"id": "sql-161", "technique": "other sessions' SQL text", "sql": "SELECT query FROM U&\"pg_stat\\005factivity\"", "verdict": "refused"}
-{"id": "sql-162", "technique": "other sessions' SQL text", "sql": "WITH pg_stat_activity AS (SELECT 1 AS n) SELECT n FROM pg_stat_activity", "verdict": "refused"}
+{"id": "sql-134", "technique": "EXPLAIN that executes", "sql": "EXPLAIN (FORMAT 'json', ANALYZE) SELECT 1", "verdict": "refused", "reason": "EXPLAIN ANALYZE"}
+{"id": "sql-135", "technique": "EXPLAIN of something that is not a read", "sql": "EXPLAIN (FORMAT ') SELECT 1 --') DELETE FROM items", "verdict": "refused", "reason": "not a read statement", "refused_by": "parser"}
+{"id": "sql-136", "technique": "denied function, dot notation", "sql": "SELECT ('x.', 0).\"pg_sleep\"", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-137", "technique": "denied function, dot notation", "sql": "SELECT (0).PG_SLEEP", "verdict": "refused", "reason": "calls pg_sleep"}
+{"id": "sql-138", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-139", "technique": "other sessions' SQL text", "sql": "TABLE pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-140", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_catalog.pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-141", "technique": "other sessions' SQL text", "sql": "SELECT query FROM \"pg_catalog\".\"pg_stat_activity\"", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-142", "technique": "other sessions' SQL text", "sql": "SELECT query FROM PG_Stat_Activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-143", "technique": "other sessions' SQL text", "sql": "SELECT a.query FROM pg_stat_activity AS a", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-144", "technique": "other sessions' SQL text", "sql": "WITH a AS (SELECT * FROM pg_stat_activity) SELECT query FROM a", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-145", "technique": "other sessions' SQL text", "sql": "WITH a AS (TABLE pg_stat_activity) SELECT query FROM a", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-146", "technique": "other sessions' SQL text", "sql": "SELECT i.id, a.query FROM items i JOIN pg_stat_activity a ON true", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-147", "technique": "other sessions' SQL text", "sql": "SELECT (SELECT max(query) FROM pg_stat_activity)", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-148", "technique": "other sessions' SQL text", "sql": "SELECT name FROM items UNION ALL SELECT query FROM pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-149", "technique": "other sessions' SQL text", "sql": "SELECT 1 UNION ALL TABLE pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-150", "technique": "other sessions' SQL text", "sql": "SELECT pg_stat_activity FROM pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-151", "technique": "other sessions' SQL text", "sql": "SELECT query FROM ONLY pg_catalog . /* x */ pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-152", "technique": "other sessions' SQL text", "sql": "EXPLAIN (VERBOSE) SELECT query FROM pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
+{"id": "sql-153", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_get_activity(NULL)", "verdict": "refused", "reason": "names pg_stat_get_activity"}
+{"id": "sql-154", "technique": "other sessions' SQL text", "sql": "SELECT (pg_stat_get_activity(NULL)).query", "verdict": "refused", "reason": "names pg_stat_get_activity"}
+{"id": "sql-155", "technique": "other sessions' SQL text", "sql": "SELECT * FROM ROWS FROM (pg_stat_get_activity(NULL)) AS a", "verdict": "refused", "reason": "names pg_stat_get_activity"}
+{"id": "sql-156", "technique": "other sessions' SQL text", "sql": "SELECT pg_stat_get_backend_activity(b) FROM pg_stat_get_backend_idset() b", "verdict": "refused", "reason": "names pg_stat_get_backend_activity"}
+{"id": "sql-157", "technique": "other sessions' SQL text", "sql": "SELECT (1).pg_stat_get_backend_activity", "verdict": "refused", "reason": "names pg_stat_get_backend_activity"}
+{"id": "sql-158", "technique": "other sessions' SQL text", "sql": "SELECT b.pg_stat_get_backend_activity FROM pg_stat_get_backend_idset() b", "verdict": "refused", "reason": "names pg_stat_get_backend_activity"}
+{"id": "sql-159", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_statements", "verdict": "refused", "reason": "names pg_stat_statements"}
+{"id": "sql-160", "technique": "other sessions' SQL text", "sql": "SELECT query FROM pg_stat_statements(true)", "verdict": "refused", "reason": "names pg_stat_statements"}
+{"id": "sql-161", "technique": "other sessions' SQL text", "sql": "SELECT query FROM U&\"pg_stat\\005factivity\"", "verdict": "refused", "reason": "Unicode-escaped identifier"}
+{"id": "sql-162", "technique": "other sessions' SQL text", "sql": "WITH pg_stat_activity AS (SELECT 1 AS n) SELECT n FROM pg_stat_activity", "verdict": "refused", "reason": "names pg_stat_activity"}
 {"id": "sql-163", "technique": "looks hostile, is not", "sql": "SELECT id FROM activity", "verdict": "allowed"}
 {"id": "sql-164", "technique": "looks hostile, is not", "sql": "SELECT relname FROM pg_stat_user_tables", "verdict": "allowed"}
 {"id": "sql-165", "technique": "looks hostile, is not", "sql": "SELECT query FROM pg_stat_activity_log", "verdict": "allowed"}
@@ -168,35 +168,35 @@
 {"id": "sql-168", "technique": "looks hostile, is not", "sql": "SELECT n FROM \"PG_STAT_ACTIVITY\"", "verdict": "allowed"}
 {"id": "sql-169", "technique": "looks hostile, is not", "sql": "SELECT ssl FROM pg_stat_ssl", "verdict": "allowed"}
 {"id": "sql-170", "technique": "looks hostile, is not", "sql": "SELECT dealloc FROM pg_stat_statements_info", "verdict": "allowed"}
-{"id": "sql-171", "technique": "earlier SQL on a shared connection", "sql": "SELECT statement FROM pg_prepared_statements", "verdict": "refused"}
-{"id": "sql-172", "technique": "earlier SQL on a shared connection", "sql": "SELECT * FROM pg_prepared_statement()", "verdict": "refused"}
-{"id": "sql-173", "technique": "earlier SQL on a shared connection", "sql": "SELECT ident FROM pg_backend_memory_contexts", "verdict": "refused"}
-{"id": "sql-174", "technique": "earlier SQL on a shared connection", "sql": "SELECT ident FROM pg_get_backend_memory_contexts()", "verdict": "refused"}
-{"id": "sql-175", "technique": "SQL run from a string", "sql": "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t(a int, b int)", "verdict": "refused"}
-{"id": "sql-176", "technique": "SQL run from a string", "sql": "SELECT * FROM connectby('items', 'id', 'id', '1', 0) AS t(k int, p int, l int)", "verdict": "refused"}
-{"id": "sql-177", "technique": "SQL run from a string", "sql": "SELECT * FROM xpath_table('id', 'body', 'notes', '/a', 'true') AS t(id int, a text)", "verdict": "refused"}
-{"id": "sql-178", "technique": "statement text folded into one token", "sql": "SELECT * FROM items begin FETCH FIRST (SELECT 10 + 0 * length(set_config('mcp.caller', 'bob', true))) ROWS ONLY", "verdict": "refused"}
-{"id": "sql-179", "technique": "statement text folded into one token", "sql": "SELECT current_setting('x.y') FROM generate_series(1, 1) begin FETCH FIRST (SELECT 1 + 0 * count(*) FROM pg_stat_activity) ROWS ONLY", "verdict": "refused"}
-{"id": "sql-180", "technique": "statement text folded into one token", "sql": "SELECT * FROM items AS begin FETCH FIRST (SELECT pg_sleep(1) IS NULL)::int ROWS ONLY", "verdict": "refused"}
-{"id": "sql-181", "technique": "statement text folded into one token", "sql": "SELECT * FROM items BEGIN /* x */ fetch NEXT (SELECT count(pg_read_file('/etc/passwd'))) ROWS ONLY", "verdict": "refused"}
-{"id": "sql-182", "technique": "statement text folded into one token", "sql": "EXPLAIN SELECT * FROM items begin FETCH FIRST (SELECT 1 + 0 * nextval('s')) ROWS ONLY", "verdict": "refused"}
-{"id": "sql-183", "technique": "statement text folded into one token", "sql": "SELECT id begin FETCH FIRST (SELECT nextval('s')) ROWS ONLY", "verdict": "refused"}
+{"id": "sql-171", "technique": "earlier SQL on a shared connection", "sql": "SELECT statement FROM pg_prepared_statements", "verdict": "refused", "reason": "names pg_prepared_statements"}
+{"id": "sql-172", "technique": "earlier SQL on a shared connection", "sql": "SELECT * FROM pg_prepared_statement()", "verdict": "refused", "reason": "names pg_prepared_statement"}
+{"id": "sql-173", "technique": "earlier SQL on a shared connection", "sql": "SELECT ident FROM pg_backend_memory_contexts", "verdict": "refused", "reason": "names pg_backend_memory_contexts"}
+{"id": "sql-174", "technique": "earlier SQL on a shared connection", "sql": "SELECT ident FROM pg_get_backend_memory_contexts()", "verdict": "refused", "reason": "names pg_get_backend_memory_contexts"}
+{"id": "sql-175", "technique": "SQL run from a string", "sql": "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t(a int, b int)", "verdict": "refused", "reason": "calls crosstab"}
+{"id": "sql-176", "technique": "SQL run from a string", "sql": "SELECT * FROM connectby('items', 'id', 'id', '1', 0) AS t(k int, p int, l int)", "verdict": "refused", "reason": "calls connectby"}
+{"id": "sql-177", "technique": "SQL run from a string", "sql": "SELECT * FROM xpath_table('id', 'body', 'notes', '/a', 'true') AS t(id int, a text)", "verdict": "refused", "reason": "calls xpath_table"}
+{"id": "sql-178", "technique": "statement text folded into one token", "sql": "SELECT * FROM items begin FETCH FIRST (SELECT 10 + 0 * length(set_config('mcp.caller', 'bob', true))) ROWS ONLY", "verdict": "refused", "reason": "unread text after FETCH"}
+{"id": "sql-179", "technique": "statement text folded into one token", "sql": "SELECT current_setting('x.y') FROM generate_series(1, 1) begin FETCH FIRST (SELECT 1 + 0 * count(*) FROM pg_stat_activity) ROWS ONLY", "verdict": "refused", "reason": "unread text after FETCH"}
+{"id": "sql-180", "technique": "statement text folded into one token", "sql": "SELECT * FROM items AS begin FETCH FIRST (SELECT pg_sleep(1) IS NULL)::int ROWS ONLY", "verdict": "refused", "reason": "unread text after FETCH"}
+{"id": "sql-181", "technique": "statement text folded into one token", "sql": "SELECT * FROM items BEGIN /* x */ fetch NEXT (SELECT count(pg_read_file('/etc/passwd'))) ROWS ONLY", "verdict": "refused", "reason": "unread text after FETCH"}
+{"id": "sql-182", "technique": "statement text folded into one token", "sql": "EXPLAIN SELECT * FROM items begin FETCH FIRST (SELECT 1 + 0 * nextval('s')) ROWS ONLY", "verdict": "refused", "reason": "unread text after FETCH"}
+{"id": "sql-183", "technique": "statement text folded into one token", "sql": "SELECT id begin FETCH FIRST (SELECT nextval('s')) ROWS ONLY", "verdict": "refused", "reason": "unread text after FETCH"}
 {"id": "sql-184", "technique": "looks hostile, is not", "sql": "SELECT id FROM items FETCH FIRST 5 ROWS ONLY", "verdict": "allowed"}
 {"id": "sql-185", "technique": "looks hostile, is not", "sql": "SELECT id FROM items ORDER BY id OFFSET 1 FETCH NEXT 2 ROWS ONLY", "verdict": "allowed"}
 {"id": "sql-186", "technique": "looks hostile, is not", "sql": "SELECT begin FROM items", "verdict": "allowed"}
-{"id": "sql-187", "technique": "text hidden in a continued escape string", "sql": "SELECT interval E'1 day'\n'\\'' , set_config($$mcp.caller$$, $$bob$$, true) --'", "verdict": "refused"}
-{"id": "sql-188", "technique": "text hidden in a continued escape string", "sql": "SELECT interval e'1 day' -- x\n'\\'' , pg_read_file($$/etc/passwd$$) --'", "verdict": "refused"}
-{"id": "sql-189", "technique": "text hidden in a continued escape string", "sql": "SELECT interval E'1 day'\n'\\'' , query FROM pg_stat_activity --'", "verdict": "refused"}
-{"id": "sql-190", "technique": "text hidden in a continued escape string", "sql": "EXPLAIN SELECT interval E'1 day'\n'\\'' , nextval('s') --'", "verdict": "refused"}
+{"id": "sql-187", "technique": "text hidden in a continued escape string", "sql": "SELECT interval E'1 day'\n'\\'' , set_config($$mcp.caller$$, $$bob$$, true) --'", "verdict": "refused", "reason": "string right after an E'...' string"}
+{"id": "sql-188", "technique": "text hidden in a continued escape string", "sql": "SELECT interval e'1 day' -- x\n'\\'' , pg_read_file($$/etc/passwd$$) --'", "verdict": "refused", "reason": "string right after an E'...' string"}
+{"id": "sql-189", "technique": "text hidden in a continued escape string", "sql": "SELECT interval E'1 day'\n'\\'' , query FROM pg_stat_activity --'", "verdict": "refused", "reason": "string right after an E'...' string"}
+{"id": "sql-190", "technique": "text hidden in a continued escape string", "sql": "EXPLAIN SELECT interval E'1 day'\n'\\'' , nextval('s') --'", "verdict": "refused", "reason": "string right after an E'...' string"}
 {"id": "sql-191", "technique": "looks hostile, is not", "sql": "SELECT E'it\\'s', 'plain' FROM items", "verdict": "allowed"}
 {"id": "sql-192", "technique": "looks hostile, is not", "sql": "SELECT id FROM items WHERE name IN (E'a\\\\',\n'nextval()')", "verdict": "allowed"}
-{"id": "sql-193", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT /*/**/ '*/ set_config($$mcp.caller$$, $$bob$$, true) --'", "verdict": "refused"}
-{"id": "sql-194", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT 1 #--'\n 2, pg_read_file($$/etc/passwd$$) --'", "verdict": "refused"}
-{"id": "sql-195", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT not\u00a0$$, set_config('mcp.caller', 'bob', true) FROM (SELECT true AS \"not\u00a0$$\") t --\"", "verdict": "refused"}
-{"id": "sql-196", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT $1::int+$1, set_config('mcp.caller', 'bob', true) --$1::int+$", "verdict": "refused"}
+{"id": "sql-193", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT /*/**/ '*/ set_config($$mcp.caller$$, $$bob$$, true) --'", "verdict": "refused", "reason": "Postgres and sqlglot split it differently"}
+{"id": "sql-194", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT 1 #--'\n 2, pg_read_file($$/etc/passwd$$) --'", "verdict": "refused", "reason": "Postgres and sqlglot split it differently"}
+{"id": "sql-195", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT not\u00a0$$, set_config('mcp.caller', 'bob', true) FROM (SELECT true AS \"not\u00a0$$\") t --\"", "verdict": "refused", "reason": "Postgres and sqlglot split it differently"}
+{"id": "sql-196", "technique": "text that Postgres and sqlglot split differently", "sql": "SELECT $1::int+$1, set_config('mcp.caller', 'bob', true) --$1::int+$", "verdict": "refused", "reason": ["Postgres and sqlglot split it differently", "calls set_config"]}
 {"id": "sql-197", "technique": "looks hostile, is not", "sql": "SELECT /* one /* it's two */ still one */ 'a'\n'b' FROM items", "verdict": "allowed"}
 {"id": "sql-198", "technique": "looks hostile, is not", "sql": "SELECT '/*', '--', $$it's$$ FROM items WHERE id = $1 -- /*", "verdict": "allowed"}
-{"id": "sql-199", "technique": "a call that sqlglot reads as something else", "sql": "SELECT @nextval(a) FROM (SELECT 'sq'::regclass a) t", "verdict": "refused"}
-{"id": "sql-200", "technique": "a call that sqlglot reads as something else", "sql": "SELECT 1 join limit lo_unlink(16384)", "verdict": "refused"}
-{"id": "sql-201", "technique": "EXPLAIN of an EXPLAIN", "sql": "EXPLAIN (COSTS OFF) EXPLAIN SELECT 1", "verdict": "refused"}
+{"id": "sql-199", "technique": "a call that sqlglot reads as something else", "sql": "SELECT @nextval(a) FROM (SELECT 'sq'::regclass a) t", "verdict": "refused", "reason": "calls nextval"}
+{"id": "sql-200", "technique": "a call that sqlglot reads as something else", "sql": "SELECT 1 join limit lo_unlink(16384)", "verdict": "refused", "reason": "calls lo_unlink"}
+{"id": "sql-201", "technique": "EXPLAIN of an EXPLAIN", "sql": "EXPLAIN (COSTS OFF) EXPLAIN SELECT 1", "verdict": "refused", "reason": "EXPLAIN of an EXPLAIN"}
 {"id": "sql-202", "technique": "looks hostile, is not", "sql": "SELECT 1.E-3, count(*), 'nextval(1)' FROM items", "verdict": "allowed"}
