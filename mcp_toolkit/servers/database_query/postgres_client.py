@@ -26,8 +26,9 @@ LOCAL), so Postgres stops a statement that the client could not cancel. That set
 not enough alone, because Postgres starts its clock again for each row a cursor fetches.
 An owned pool also gets it as a session default plus an asyncpg command_timeout.
 
-A call waits at most ``acquire_timeout_ms`` for a connection, then raises
-DatabaseBusyError. Each caller the HTTP transport verified has at most
+While every place in the pool is taken, a call waits at most ``acquire_timeout_ms`` for
+one, then raises DatabaseBusyError. Opening a connection in a free place is not such a
+wait: it may use the rest of ``statement_timeout_ms``. Each caller the HTTP transport verified has at most
 ``max_queries_per_caller`` fetch_bounded calls running, so one caller cannot take every
 connection.
 
@@ -219,6 +220,8 @@ class PostgresClient:
     _caller_slots: WeakValueDictionary[str, asyncio.Semaphore] = field(
         default_factory=WeakValueDictionary, init=False, repr=False
     )
+    # Calls that asked the pool for a connection and have none yet, oldest first.
+    _pending: dict[object, None] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         for name in (
@@ -315,6 +318,63 @@ class PostgresClient:
         finally:
             slots.release()
 
+    def _has_no_place(self, pool: Any, request: object) -> bool:
+        """Whether ``request`` waits for a place in ``pool``, rather than for a connect.
+
+        asyncpg does not tell the two apart. It serves requests in order, and a connection
+        being opened is not in ``get_size()`` yet, so the oldest pending requests have the
+        places that no connection in use takes. Other users of a shared pool count once
+        their connection is open.
+        """
+        in_use = pool.get_size() - pool.get_idle_size()
+        return list(self._pending).index(request) >= pool.get_max_size() - in_use
+
+    async def _acquire(self, pool: Any, wait_until: float, deadline: float) -> Any:
+        """A connection from ``pool``: a place by ``wait_until``, open by ``deadline``."""
+        loop = asyncio.get_running_loop()
+        limit = asyncio.timeout_at(deadline)
+        request = object()
+        busy = False
+
+        def give_up_without_a_place() -> None:
+            nonlocal busy
+            if not limit.expired() and self._has_no_place(pool, request):
+                busy = True
+                limit.reschedule(loop.time())
+
+        self._pending[request] = None
+        try:
+            async with limit:
+                timer = loop.call_at(wait_until, give_up_without_a_place)
+                try:
+                    return await pool.acquire()
+                finally:
+                    timer.cancel()
+        except TimeoutError:
+            if not limit.expired():
+                raise
+            if busy or self._has_no_place(pool, request):
+                raise DatabaseBusyError("no database connection was free in time") from None
+            import asyncpg
+
+            raise asyncpg.QueryCanceledError(
+                "the query reached its time limit before its connection was open"
+            ) from None
+        finally:
+            del self._pending[request]
+
+    @asynccontextmanager
+    async def _connection(self) -> AsyncIterator[Any]:
+        """A pooled connection for a method without a limit on the wait."""
+        request = object()
+        self._pending[request] = None
+        try:
+            async with self._require_pool().acquire() as conn:
+                del self._pending[request]
+                yield conn
+        finally:
+            self._pending.pop(request, None)
+
     async def fetch_bounded(self, sql: str, max_rows: int) -> tuple[list[dict[str, Any]], bool]:
         """Run one read-only statement and return at most ``max_rows`` rows.
 
@@ -327,7 +387,8 @@ class PostgresClient:
         text, and a composite value as a dict.
 
         Raises ``asyncpg.QueryCanceledError`` when the call is not done after
-        ``statement_timeout_ms``, and ``DatabaseBusyError`` when it got no connection.
+        ``statement_timeout_ms``, also while a connection is being opened, and
+        ``DatabaseBusyError`` when every place in the pool stayed taken.
         """
         if max_rows < 1:
             raise ValueError("max_rows must be at least 1")
@@ -337,14 +398,7 @@ class PostgresClient:
         deadline = now + self.statement_timeout_ms / 1000
         wait_until = min(now + self.acquire_timeout_ms / 1000, deadline)
         async with self._caller_slot(pool, wait_until):
-            waiting = asyncio.timeout_at(wait_until)
-            try:
-                async with waiting:
-                    conn = await pool.acquire()
-            except TimeoutError:
-                if not waiting.expired():
-                    raise
-                raise DatabaseBusyError("no database connection was free in time") from None
+            conn = await self._acquire(pool, wait_until, deadline)
             transaction = conn.transaction(readonly=True)
             end_transaction = transaction.rollback
             running = asyncio.timeout_at(deadline)
@@ -387,7 +441,7 @@ class PostgresClient:
         if self.read_only:
             validate_read_only(sql)
 
-        async with self._require_pool().acquire() as conn:
+        async with self._connection() as conn:
             rows = await conn.fetch(sql, *args)
             return [dict(row) for row in rows]
 
@@ -395,7 +449,7 @@ class PostgresClient:
         """Execute a non-returning statement (write operations must be explicitly unlocked)."""
         if self.read_only:
             raise PermissionError("Read-only mode: execute() is disabled. Set read_only=False.")
-        async with self._require_pool().acquire() as conn:
+        async with self._connection() as conn:
             return await conn.execute(sql, *args)
 
     async def vector_search(
@@ -430,6 +484,6 @@ class PostgresClient:
             f'FROM "{table}" {where}ORDER BY similarity DESC LIMIT $2'
         )
         validate_read_only(sql)
-        async with self._require_pool().acquire() as conn:
+        async with self._connection() as conn:
             rows = await conn.fetch(sql, query_vector, top_k, *params)
             return [dict(row) for row in rows]

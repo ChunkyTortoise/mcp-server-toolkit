@@ -181,6 +181,12 @@ class _FakePool:
     def get_max_size(self):
         return 5
 
+    def get_size(self):
+        return 5
+
+    def get_idle_size(self):
+        return 0
+
     async def acquire(self):
         return self.conn
 
@@ -469,6 +475,25 @@ async def test_the_wait_for_a_connection_ends_at_the_time_limit_at_the_latest():
     )
     with pytest.raises(DatabaseBusyError):
         await asyncio.wait_for(client.fetch_bounded("SELECT 1", 1), timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_a_connect_that_outlasts_the_time_limit_is_not_called_a_busy_pool():
+    import asyncpg
+
+    class _Pool(_FakePool):
+        def get_size(self):
+            return 4  # of 5 places, so this query has the last one
+
+        async def acquire(self):
+            await asyncio.Event().wait()
+
+    client = PostgresClient(
+        pool=_Pool(_FakeConn([])), statement_timeout_ms=100, acquire_timeout_ms=20
+    )
+    with pytest.raises(asyncpg.QueryCanceledError, match="before its connection was open"):
+        await asyncio.wait_for(client.fetch_bounded("SELECT 1", 1), timeout=5)
+    assert client._pending == {}
 
 
 @pytest.mark.asyncio
@@ -895,6 +920,116 @@ async def test_integration_the_wait_for_a_connection_counts_against_the_time_lim
         assert time.monotonic() - started < 1.6
     finally:
         await pool.close()
+
+
+@asynccontextmanager
+async def _slow_connect_pool(**options):
+    """An empty pool whose connects first wait ``delay[0]`` seconds."""
+    import asyncpg
+
+    delay = [0.0]
+
+    async def connect(*args, **kwargs):
+        await asyncio.sleep(delay[0])
+        return await asyncpg.connect(*args, **kwargs)
+
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=0, connect=connect, **options)
+    try:
+        yield pool, delay
+    finally:
+        pool.terminate()
+
+
+@pytestmark_integration
+async def test_integration_a_slow_connect_is_not_a_busy_pool():
+    """Nobody uses the pool, so opening a connection may take the query's own time."""
+    async with _slow_connect_pool(max_size=2) as (pool, delay):
+        delay[0] = 0.8
+        client = PostgresClient(pool=pool, acquire_timeout_ms=200, statement_timeout_ms=5000)
+        queries = [client.fetch_bounded("SELECT 1 AS one", 1) for _ in range(2)]
+        assert await asyncio.gather(*queries) == [([{"one": 1}], False)] * 2
+        started = time.monotonic()
+        assert await client.fetch_bounded("SELECT 2 AS two", 1) == ([{"two": 2}], False)
+        assert time.monotonic() - started < 0.5, "the connection was not kept"
+
+
+@pytestmark_integration
+@pytest.mark.parametrize("how", ["time limit", "request cancelled"])
+async def test_integration_a_query_that_ends_during_a_connect_leaves_nothing(how, admin_pool):
+    """Postgres goes silent in the middle of the handshake. The only place comes back."""
+    import anyio
+    import asyncpg
+
+    name = f"connect-{how}"
+    options = {"min_size": 0, "max_size": 1, "server_settings": {"application_name": name}}
+    async with _stallable_pool(**options) as (pool, passing):
+        passing.clear()
+        limit = 600 if how == "time limit" else 5000
+        client = PostgresClient(pool=pool, acquire_timeout_ms=200, statement_timeout_ms=limit)
+        started = time.monotonic()
+        with _as_caller("alice@example.test"):
+            if how == "time limit":
+                with pytest.raises(asyncpg.QueryCanceledError):
+                    await client.fetch_bounded("SELECT 1", 1)
+            else:
+                with anyio.move_on_after(0.6) as scope:
+                    await client.fetch_bounded("SELECT 1", 1)
+                assert scope.cancelled_caught
+        assert 0.5 < time.monotonic() - started < 2
+        assert len(client._caller_slots) == 0
+        assert pool.get_size() == 0
+        assert client._pending == {}
+
+        passing.set()
+        count = "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1"
+        async with asyncio.timeout(3):
+            while await admin_pool.fetchval(count, name):
+                await asyncio.sleep(0.05)
+        with _as_caller("alice@example.test"):
+            assert await client.fetch_bounded("SELECT 1 AS one", 1) == ([{"one": 1}], False)
+        assert await admin_pool.fetchval(count, name) == 1
+
+
+@pytestmark_integration
+@pytest.mark.parametrize("method", ["fetch_bounded", "fetch"])
+async def test_integration_a_pool_with_every_place_taken_is_busy_while_one_connects(method):
+    """One place is in use and a query opens the other, so the next query has none."""
+    from mcp_toolkit.servers.database_query.postgres_client import DatabaseBusyError
+
+    async with _slow_connect_pool(max_size=2) as (pool, delay):
+        client = PostgresClient(pool=pool, acquire_timeout_ms=300, statement_timeout_ms=5000)
+        async with pool.acquire():
+            delay[0] = 1.2
+            bounded = method == "fetch_bounded"
+            args = ("SELECT 1 AS one", 1) if bounded else ("SELECT 1 AS one",)
+            opening = asyncio.create_task(getattr(client, method)(*args))
+            await asyncio.sleep(0.05)
+            started = time.monotonic()
+            with pytest.raises(DatabaseBusyError):
+                await client.fetch_bounded("SELECT 2", 1)
+            assert time.monotonic() - started < 0.8
+            rows = [{"one": 1}]
+            assert await opening == ((rows, False) if bounded else rows)
+            assert client._pending == {}
+
+
+@pytestmark_integration
+async def test_integration_a_place_that_frees_up_may_need_a_slow_connect():
+    """Two queries wait for it. The first gets it and connects, the second has no place."""
+    from mcp_toolkit.servers.database_query.postgres_client import DatabaseBusyError
+
+    async with _slow_connect_pool(max_size=1) as (pool, delay):
+        client = PostgresClient(pool=pool, acquire_timeout_ms=400, statement_timeout_ms=5000)
+        conn = await pool.acquire()
+        delay[0] = 1.0
+        queries = [
+            asyncio.create_task(client.fetch_bounded("SELECT 1 AS one", 1)) for _ in range(2)
+        ]
+        await asyncio.sleep(0.1)
+        await conn.close()  # the place is free, without a connection
+        first, second = await asyncio.gather(*queries, return_exceptions=True)
+        assert first == ([{"one": 1}], False)
+        assert isinstance(second, DatabaseBusyError)
 
 
 async def _slow_query_ends_by(how, client):
