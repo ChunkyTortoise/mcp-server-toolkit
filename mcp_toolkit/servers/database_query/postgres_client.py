@@ -20,17 +20,21 @@ The server lifespan calls open() and close(). A pool passed in by the caller is
 used as is and never closed here.
 
 ``statement_timeout_ms`` limits a whole fetch_bounded call: the waiting, the setup and
-every row. At the limit the client cancels the query in Postgres and raises
-``asyncpg.QueryCanceledError``. Each transaction also sets ``statement_timeout`` (SET
-LOCAL), so Postgres stops a statement that the client could not cancel. That setting is
-not enough alone, because Postgres starts its clock again for each row a cursor fetches.
+every row. At the limit the client cancels the query in Postgres, gives the connection
+back, which can take up to two more seconds, and raises ``asyncpg.QueryCanceledError``.
+Each transaction also sets ``statement_timeout`` (SET LOCAL), so Postgres stops a
+statement that the client could not cancel. That setting is not enough alone, because
+Postgres starts its clock again for each row a cursor fetches.
 An owned pool also gets it as a session default plus an asyncpg command_timeout.
 
-While every place in the pool is taken, a call waits at most ``acquire_timeout_ms`` for
-one, then raises DatabaseBusyError. Opening a connection in a free place is not such a
-wait: it may use the rest of ``statement_timeout_ms``. Each caller the HTTP transport verified has at most
-``max_queries_per_caller`` fetch_bounded calls running, so one caller cannot take every
-connection.
+A call may first have to wait for its turn, at most ``acquire_timeout_ms`` in all and never
+past the time limit. Each caller the HTTP transport verified has at most
+``max_queries_per_caller`` fetch_bounded calls running. A further call waits for one of
+them to end, and raises CallerBusyError if none does in time, also while connections are
+free. Then the call needs a free place in the pool, and raises DatabaseBusyError, the parent
+class, if it gets none in time. Opening a connection in that place is not part of the wait:
+it may use the rest of ``statement_timeout_ms``. One caller's fetch_bounded calls cannot take
+every connection of a pool of two or more.
 
 Results are read one row at a time against a byte budget (max_result_bytes), so a
 query that returns huge cells stops early. One row is still read in full: a single
@@ -79,11 +83,15 @@ _CLEANUP_SECONDS = 1.0
 
 
 class DatabaseBusyError(Exception):
-    """No database connection was free in time. The query did not run."""
+    """The turn of the query did not come in time, so it did not run.
+
+    Every place in the pool stayed taken, or, for the subclass ``CallerBusyError``, the
+    caller's other queries did not end.
+    """
 
 
 class CallerBusyError(DatabaseBusyError):
-    """The caller already has as many queries running as one caller may."""
+    """The caller's other queries did not end in time. A connection may have been free."""
 
 
 def _set_caller_sql() -> str:
@@ -387,8 +395,9 @@ class PostgresClient:
         text, and a composite value as a dict.
 
         Raises ``asyncpg.QueryCanceledError`` when the call is not done after
-        ``statement_timeout_ms``, also while a connection is being opened, and
-        ``DatabaseBusyError`` when every place in the pool stayed taken.
+        ``statement_timeout_ms``, also while a connection is being opened. A call whose turn
+        did not come in time raises ``DatabaseBusyError`` when every place in the pool stayed
+        taken, or its subclass ``CallerBusyError`` when the caller's other queries did not end.
         """
         if max_rows < 1:
             raise ValueError("max_rows must be at least 1")
