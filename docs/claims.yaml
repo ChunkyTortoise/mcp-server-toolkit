@@ -61,6 +61,9 @@ sums:
   - id: sql-corpus-totals
     total: sql-corpus-cases
     parts: [sql-corpus-refused, sql-corpus-allowed]
+  - id: sql-corpus-refused-split
+    total: sql-corpus-refused
+    parts: [sql-corpus-rule-named, sql-corpus-parser-only]
 claims:
   - id: coverage-measured
     headline: true
@@ -313,6 +316,29 @@ claims:
     status: verified
     scope: >-
       The validator alone, no database. Every refused case is refused; there are no expected failures. It covers the techniques listed in the file, not every possible statement, so the read-only role is still required.
+  - id: sql-corpus-rule-named
+    headline: true
+    statement: Refused statements in the written corpus that break a rule the check names.
+    value: "165"
+    match: ["165 break a rule that the check names"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_the_check_names_a_rule"
+    expect: "165 passed"
+    date: "2027-01-01"
+    status: verified
+    scope: >-
+      The validator alone, no database. test_refused compares the named rule with the reason stated in the file. run_sql parses before any rule runs, so a few of these stop at a parse error there; which ones depends on the sqlglot version.
+  - id: sql-corpus-parser-only
+    headline: true
+    statement: Refused statements in the written corpus for which the check names no rule, so only the sqlglot parser refuses them.
+    value: "2"
+    match: ["only the parser refuses the other 2"]
+    artifact: tests/adversarial/sql_corpus.jsonl
+    command: "python -m pytest tests/adversarial/test_sql_corpus.py -q -k test_only_the_parser_refuses"
+    expect: "2 passed"
+    date: "2027-01-01"
+    status: verified
+    scope: The test fails once a rule names one of them. A sqlglot version that can parse them would change this count.
   - id: sql-corpus-allowed
     statement: Look-alike reads in the same corpus that the check allows.
     value: "35 of 35 allowed"

@@ -6,7 +6,8 @@ Requires the ``database`` extra.
 
 Enforces read-only access with the shared sqlglot AST allowlist in sql_safety.py
 (validate_read_only). This is defense in depth, not a security boundary: also connect
-with a Postgres role that has only SELECT grants.
+with a Postgres role that has only SELECT grants, and revoke EXECUTE from PUBLIC on
+functions it must not call, because Postgres grants a new function to PUBLIC.
 Supports pgvector similarity search when the vector extension is installed.
 
 Usage:
@@ -101,7 +102,7 @@ def _set_caller_sql() -> str:
     like a user, so it gets the empty value and a policy shows it no rows. SET takes no
     bound parameter, hence the quoting: an E'' string reads the same whatever
     ``standard_conforming_strings`` says. ``set_config()`` would take a parameter, but then
-    a database could not revoke that function from the role.
+    a database could not revoke that function from PUBLIC.
     """
     access = get_request_access_token()
     subject = (access.subject or "") if access else ""
@@ -384,9 +385,9 @@ class PostgresClient:
             self._pending.pop(request, None)
 
     async def fetch_bounded(self, sql: str, max_rows: int) -> tuple[list[dict[str, Any]], bool]:
-        """Run one read-only statement and return at most ``max_rows`` rows.
+        """Run one checked statement and return at most ``max_rows`` rows.
 
-        Always validated as a single plain read, whatever ``read_only`` says. The
+        Always checked by ``validate_single_read`` first, whatever ``read_only`` says. The
         rows come one at a time from a server-side cursor inside a READ ONLY
         transaction, and reading stops after ``max_rows`` rows or once the rows read pass
         ``max_result_bytes``, so a large result is never fetched in full. The second item

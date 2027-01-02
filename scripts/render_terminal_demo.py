@@ -28,9 +28,9 @@ COMMANDS = [
     "uv run pytest tests/gates/test_gate_safety.py -q -p no:warnings",
 ]
 # (regex, hex colour) applied per line: green for an allowed call and a passing run,
-# red for the refused forged token.
+# red for a refused call.
 HIGHLIGHTS = [
-    (r"Unauthorized", "#f07178"),
+    (r"Unauthorized|Not found", "#f07178"),
     (r"shipped| passed", "#98c379"),
 ]
 

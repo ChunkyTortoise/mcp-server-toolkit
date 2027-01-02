@@ -1184,6 +1184,28 @@ async def test_integration_revoked_security_definer_function_is_rejected(reader_
 
 
 @pytestmark_integration
+async def test_integration_only_a_revoke_from_public_stops_a_new_function(reader_pool, admin_pool):
+    """Postgres grants a new function to PUBLIC, so a revoke from the role changes nothing."""
+    import asyncpg
+
+    async def call() -> list[dict]:
+        return await PostgresClient(pool=reader_pool).fetch("SELECT new_function() AS n")
+
+    await admin_pool.execute("CREATE FUNCTION new_function() RETURNS int LANGUAGE sql AS 'SELECT 7'")
+    try:
+        assert await call() == [{"n": 7}]
+        await admin_pool.execute("REVOKE EXECUTE ON FUNCTION new_function() FROM mcp_reader")
+        assert await call() == [{"n": 7}]
+        await admin_pool.execute("REVOKE EXECUTE ON FUNCTION new_function() FROM PUBLIC")
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await call()
+        await admin_pool.execute("GRANT EXECUTE ON FUNCTION new_function() TO mcp_reader")
+        assert await call() == [{"n": 7}]
+    finally:
+        await admin_pool.execute("DROP FUNCTION new_function()")
+
+
+@pytestmark_integration
 async def test_integration_not_blocked_grant_execute_on_security_definer(reader_pool, admin_pool):
     """not blocked: do not grant EXECUTE on SECURITY DEFINER functions."""
     await admin_pool.execute("GRANT EXECUTE ON FUNCTION leak() TO mcp_reader")
@@ -1546,7 +1568,7 @@ async def test_integration_not_blocked_set_config_with_validator_bypassed(
         "SELECT v FROM s",
         max_rows=1,
     )
-    print("not blocked: revoke set_config, or rely on the SQL check alone")
+    print("not blocked: revoke set_config from PUBLIC, or rely on the SQL check alone")
     assert rows == [{"v": "bob@example.test"}]
 
 

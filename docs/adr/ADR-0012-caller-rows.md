@@ -30,7 +30,7 @@ with the verified `sub` before each query, in the same read-only transaction.
 - A token with no `sub` counts as no user. Its client id is not used, because a client may
   be called like a user.
 - The value is written as a quoted string, not passed to `set_config()` as a parameter.
-  That way an operator can revoke `set_config()` from the role.
+  That way an operator can revoke `set_config()` from `PUBLIC`.
 - It is off by default in `PostgresClient` and on in `mcp-toolkit-db` over HTTP. Off means
   a policy shows no rows, so forgetting it hides data instead of showing it.
 
@@ -38,7 +38,7 @@ with the verified `sub` before each query, in the same read-only transaction.
 
 - Without a policy, nothing changes: every caller sees every row the role can read.
 - Postgres lets any role change a setting like `mcp.caller`. The SQL check refuses the ways
-  to do it, but its function list cannot be complete. Revoking `set_config()` adds a layer
+  to do it, but its function list cannot be complete. Revoking `set_config()` from `PUBLIC` adds a layer
   in the database. It is optional because asyncpg calls that function to look up types it
   does not know, so columns with an enum, a composite or some arrays then need a cast.
 - `fetch` and `vector_search` do not set the caller, so a policy shows them no rows.
